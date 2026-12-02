@@ -30,7 +30,8 @@ data class PlayEpisode(
 
 data class PlayLine(
     val name: String,
-    val episodes: List<PlayEpisode>
+    val episodes: List<PlayEpisode>,
+    val isDirectStream: Boolean = true
 )
 
 data class VodDetail(
@@ -73,10 +74,33 @@ data class ExternalPlayerApp(
     val isInstalled: Boolean = false
 )
 
+enum class CatalogSortOrder(val label: String) {
+    DEFAULT("默认推荐"),
+    SCORE_DESC("高分优先"),
+    YEAR_DESC("最新年份")
+}
+
+data class CatalogFilterState(
+    val year: String = "全部",
+    val area: String = "全部",
+    val sortBy: CatalogSortOrder = CatalogSortOrder.DEFAULT
+) {
+    val isFiltered: Boolean
+        get() = year != "全部" || area != "全部" || sortBy != CatalogSortOrder.DEFAULT
+}
+
+data class CrossSourceMatch(
+    val item: VodItem,
+    val similarity: Float,
+    val latencyMs: Long
+)
+
 data class ActivePlayerSession(
     val vodDetail: VodDetail,
     val lineIndex: Int = 0,
     val episodeIndex: Int = 0,
     val startPositionMs: Long = 0L,
-    val localFileOverride: String? = null
+    val localFileOverride: String? = null,
+    val customUserAgent: String = "",
+    val customReferer: String = ""
 )

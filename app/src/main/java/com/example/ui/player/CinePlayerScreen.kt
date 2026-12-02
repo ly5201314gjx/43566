@@ -1,23 +1,20 @@
 package com.example.ui.player
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -53,9 +50,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -70,6 +67,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
@@ -89,6 +87,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -107,10 +106,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -125,6 +128,8 @@ import com.example.data.local.SkipConfigEntity
 import com.example.data.local.UserPreferences
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.ActivePlayerSession
+import com.example.data.model.CrossSourceMatch
+import com.example.data.remote.StreamResolverEngine
 import com.example.ui.components.CineSegmentedControl
 import com.example.ui.components.LiquidGlassCapsule
 import com.example.ui.components.LiquidGlassOrb
@@ -134,9 +139,7 @@ import com.example.ui.theme.LocalCineColors
 import com.example.ui.theme.cardShape
 import com.example.ui.theme.tagShape
 import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
@@ -145,19 +148,29 @@ fun CinePlayerScreen(
     session: ActivePlayerSession,
     preferences: UserPreferences,
     savedSkipConfig: SkipConfigEntity?,
+    crossSourceMatches: List<CrossSourceMatch>,
+    isSearchingAlternatives: Boolean,
     onBack: () -> Unit,
     onSaveProgress: (WatchHistoryEntity) -> Unit,
     onSaveSkipConfig: (SkipConfigEntity) -> Unit,
     onDownloadEpisode: (episodeIndex: Int, episodeName: String, streamUrl: String) -> Unit,
-    onCarrierSelected: (PlayerCarrierType) -> Unit
+    onCarrierSelected: (PlayerCarrierType) -> Unit,
+    onSearchAlternatives: (title: String, excludeSourceId: Long) -> Unit,
+    onSwitchToAlternativeSource: (match: CrossSourceMatch, preserveEpIndex: Int, preservePosMs: Long) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val cineColors = LocalCineColors.current
 
-    var currentLineIndex by remember(session) { mutableIntStateOf(session.lineIndex) }
-    var currentEpIndex by remember(session) { mutableIntStateOf(session.episodeIndex) }
-    var activeCarrier by remember(preferences.playerCarrier) {
+    val lines = session.vodDetail.playLines
+    var currentLineIndex by remember(session) {
+        mutableIntStateOf(session.lineIndex.coerceIn(0, (lines.size - 1).coerceAtLeast(0)))
+    }
+    val initialEpCount = lines.getOrNull(currentLineIndex)?.episodes?.size ?: 0
+    var currentEpIndex by remember(session) {
+        mutableIntStateOf(session.episodeIndex.coerceIn(0, (initialEpCount - 1).coerceAtLeast(0)))
+    }
+    var activeCarrier by remember(session, preferences.playerCarrier) {
         mutableStateOf(
             if (preferences.playerCarrier == PlayerCarrierType.EXTERNAL_APP) {
                 PlayerCarrierType.EXO_HARDWARE
@@ -167,13 +180,19 @@ fun CinePlayerScreen(
         )
     }
 
-    val lines = session.vodDetail.playLines
     val currentLine = lines.getOrNull(currentLineIndex)
     val episodes = currentLine?.episodes.orEmpty()
     val currentEpisode = episodes.getOrNull(currentEpIndex)
     val nextEpisode = episodes.getOrNull(currentEpIndex + 1)
-    val streamUrl = session.localFileOverride?.takeIf { it.isNotBlank() && File(it).exists() }
+    val rawStreamUrl = session.localFileOverride?.takeIf { it.isNotBlank() && File(it).exists() }
         ?: currentEpisode?.url.orEmpty()
+
+    // Resolved playable stream state (auto-sniffs /share/ web links into .m3u8/.mp4)
+    var resolvedStreamUrl by remember(rawStreamUrl) { mutableStateOf(rawStreamUrl) }
+    var streamStatusBanner by remember { mutableStateOf<String?>(null) }
+    var sniffedWebViewStream by remember(rawStreamUrl) { mutableStateOf<String?>(null) }
+    var isResolvingStream by remember(rawStreamUrl) { mutableStateOf(false) }
+    val attemptedFailoverLines = remember(session, currentEpIndex) { mutableStateListOf<Int>() }
 
     // Skip intro / outro
     var introSec by remember(savedSkipConfig, preferences) {
@@ -193,12 +212,14 @@ fun CinePlayerScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf<String?>(null) }
-    var currentPositionMs by remember { mutableLongStateOf(session.startPositionMs) }
+    var currentPositionMs by remember(session) { mutableLongStateOf(session.startPositionMs) }
     var bufferedPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableFloatStateOf(preferences.defaultSpeed) }
     var isLongPressBoosting by remember { mutableStateOf(false) }
     var aspectRatioMode by remember { mutableStateOf(preferences.defaultAspectRatio) }
+    var picturePreset by remember { mutableStateOf(CinemaPicturePreset.STANDARD) }
+    var audioBoostPercent by remember { mutableIntStateOf(100) }
     var isMirrored by remember { mutableStateOf(false) }
     var loopSingle by remember { mutableStateOf(false) }
     var autoPlayNext by remember { mutableStateOf(preferences.autoPlayNext) }
@@ -207,6 +228,21 @@ fun CinePlayerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var isScreenLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+
+    // External subtitle & real-time tracks snapshot
+    var externalSubtitleUri by remember(currentLineIndex, currentEpIndex) { mutableStateOf<Uri?>(null) }
+    var externalSubtitleName by remember(currentLineIndex, currentEpIndex) { mutableStateOf<String?>(null) }
+    var tracksSnapshot by remember { mutableStateOf(PlayerTracksSnapshot()) }
+
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            externalSubtitleUri = uri
+            externalSubtitleName = uri.lastPathSegment?.substringAfterLast("/") ?: "本地外挂字幕"
+            Toast.makeText(context, "已挂载字幕：$externalSubtitleName", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // A-B Loop Repeat
     var abStartMs by remember(currentLineIndex, currentEpIndex) { mutableStateOf<Long?>(null) }
@@ -228,6 +264,8 @@ fun CinePlayerScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCarrierSheet by remember { mutableStateOf(false) }
     var showEpisodeSheet by remember { mutableStateOf(false) }
+    var showTrackSheet by remember { mutableStateOf(false) }
+    var showCrossSourceSheet by remember { mutableStateOf(false) }
 
     // Portrait bottom cinema deck tab
     var portraitDeckTab by remember { mutableIntStateOf(0) }
@@ -240,12 +278,21 @@ fun CinePlayerScreen(
     fun openControlPanel(tab: PlayerDrawerTab) {
         if (isFullscreen) {
             drawerTab = tab
+            if (tab == PlayerDrawerTab.SOURCES && crossSourceMatches.isEmpty() && !isSearchingAlternatives) {
+                onSearchAlternatives(session.vodDetail.title, session.vodDetail.sourceId)
+            }
         } else {
             when (tab) {
                 PlayerDrawerTab.EPISODES -> showEpisodeSheet = true
                 PlayerDrawerTab.SKIP_AB -> showSkipSheet = true
                 PlayerDrawerTab.PRO_SETTINGS -> showSettingsSheet = true
                 PlayerDrawerTab.CARRIER -> showCarrierSheet = true
+                PlayerDrawerTab.SOURCES -> {
+                    showCrossSourceSheet = true
+                    if (crossSourceMatches.isEmpty() && !isSearchingAlternatives) {
+                        onSearchAlternatives(session.vodDetail.title, session.vodDetail.sourceId)
+                    }
+                }
             }
         }
     }
@@ -253,22 +300,26 @@ fun CinePlayerScreen(
     // Orientation & immersive system bars
     DisposableEffect(isFullscreen) {
         if (activity != null) {
-            val window = activity.window
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            if (isFullscreen) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                controller.show(WindowInsetsCompat.Type.systemBars())
+            runCatching {
+                val window = activity.window
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                if (isFullscreen) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
         onDispose {
             if (activity != null) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                    .show(WindowInsetsCompat.Type.systemBars())
+                runCatching {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                        .show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
     }
@@ -282,16 +333,20 @@ fun CinePlayerScreen(
         }
     }
 
-    // Build Media3 ExoPlayer
-    val exoPlayer = remember(activeCarrier) {
+    // Build hardened Media3 ExoPlayer with followSslRedirects(true), browser UA, and custom Referer
+    val exoPlayer = remember(activeCarrier, session.customUserAgent, session.customReferer) {
         if (activeCarrier == PlayerCarrierType.EXO_HARDWARE || activeCarrier == PlayerCarrierType.EXO_SOFTWARE) {
-            val okHttp = OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .build()
+            val okHttp = StreamResolverEngine.createResilientClient(
+                connectTimeoutSec = 15L,
+                readTimeoutSec = 25L
+            )
+            val headers = mutableMapOf("Accept" to "*/*")
+            if (session.customReferer.isNotBlank()) {
+                headers["Referer"] = session.customReferer
+            }
             val httpFactory = OkHttpDataSource.Factory(okHttp)
-                .setUserAgent("Mozilla/5.0 (Linux; Android 15) CineGlassPlayer/2.0")
+                .setUserAgent(session.customUserAgent.ifBlank { StreamResolverEngine.DEFAULT_UA })
+                .setDefaultRequestProperties(headers)
             val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
             val renderersFactory = DefaultRenderersFactory(context).apply {
                 setEnableDecoderFallback(true)
@@ -306,6 +361,30 @@ fun CinePlayerScreen(
             null
         }
     }
+    var isPlayerReleased by remember(exoPlayer) { mutableStateOf(false) }
+
+    // Safe LoudnessEnhancer (100%..200% volume booster)
+    DisposableEffect(exoPlayer, audioBoostPercent) {
+        var enhancer: LoudnessEnhancer? = null
+        if (exoPlayer != null && !isPlayerReleased && audioBoostPercent > 100) {
+            runCatching {
+                val sessionId = exoPlayer.audioSessionId
+                if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                    enhancer = LoudnessEnhancer(sessionId).apply {
+                        // 100% -> 0mB, 200% -> +1400mB (+14dB)
+                        setTargetGain(((audioBoostPercent - 100) * 14).coerceIn(0, 1500))
+                        enabled = true
+                    }
+                }
+            }
+        }
+        onDispose {
+            runCatching {
+                enhancer?.enabled = false
+                enhancer?.release()
+            }
+        }
+    }
 
     fun playNextEpisode(): Boolean {
         return if (currentEpIndex + 1 < episodes.size) {
@@ -316,35 +395,112 @@ fun CinePlayerScreen(
         }
     }
 
-    // Load media item on episode/source change
-    LaunchedEffect(exoPlayer, streamUrl, currentLineIndex, currentEpIndex) {
-        if (exoPlayer != null && streamUrl.isNotBlank()) {
-            playerError = null
+    fun tryAutoFailoverLine(): Boolean {
+        if (!attemptedFailoverLines.contains(currentLineIndex)) {
+            attemptedFailoverLines.add(currentLineIndex)
+        }
+        val candidateLineIdx = lines.indices.firstOrNull { idx ->
+            idx != currentLineIndex &&
+                !attemptedFailoverLines.contains(idx) &&
+                lines[idx].episodes.isNotEmpty()
+        } ?: return false
+
+        attemptedFailoverLines.add(candidateLineIdx)
+        val nextLine = lines[candidateLineIdx]
+        val clampedEp = currentEpIndex.coerceIn(0, nextLine.episodes.lastIndex)
+        currentLineIndex = candidateLineIdx
+        currentEpIndex = clampedEp
+        streamStatusBanner = "原线路受限，已自动切至备用线路「${nextLine.name}」"
+        return true
+    }
+
+    // Smart Stream Resolution + Media3 Preparation
+    LaunchedEffect(exoPlayer, rawStreamUrl, currentLineIndex, currentEpIndex, externalSubtitleUri, activeCarrier) {
+        if (rawStreamUrl.isBlank()) {
+            playerError = "当前集数暂无有效播放地址，请尝试切换线路或全网换源"
+            isBuffering = false
+            return@LaunchedEffect
+        }
+        playerError = null
+        sniffedWebViewStream = null
+
+        if (activeCarrier == PlayerCarrierType.EXO_HARDWARE || activeCarrier == PlayerCarrierType.EXO_SOFTWARE) {
+            if (exoPlayer == null || isPlayerReleased) return@LaunchedEffect
             isBuffering = true
-            val mediaUri = if (streamUrl.startsWith("http://") || streamUrl.startsWith("https://")) {
-                Uri.parse(streamUrl)
-            } else {
-                Uri.fromFile(File(streamUrl))
+            isResolvingStream = true
+
+            val resolved = StreamResolverEngine.resolvePlayableUrl(
+                rawUrl = rawStreamUrl,
+                customReferer = session.customReferer,
+                customUserAgent = session.customUserAgent
+            )
+            isResolvingStream = false
+            resolvedStreamUrl = resolved.resolvedUrl.ifBlank { rawStreamUrl }
+
+            if (resolved.requiresWebViewSniff) {
+                streamStatusBanner = "检测到网页解析线路，已自动切换内置嗅探播放"
+                activeCarrier = PlayerCarrierType.WEBVIEW_CARRIER
+                isBuffering = false
+                return@LaunchedEffect
             }
-            exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri))
-            exoPlayer.prepare()
-            val resumePos = if (currentEpIndex == session.episodeIndex && currentLineIndex == session.lineIndex && session.startPositionMs > 3000L) {
-                session.startPositionMs
-            } else {
-                0L
+            if (resolved.sniffNote.contains("提取") || resolved.sniffNote.contains("重定向")) {
+                streamStatusBanner = resolved.sniffNote
             }
-            if (resumePos > 0L) exoPlayer.seekTo(resumePos)
-            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-            exoPlayer.repeatMode = if (loopSingle) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            exoPlayer.playWhenReady = true
+
+            runCatching {
+                val target = resolvedStreamUrl
+                val mediaUri = if (target.startsWith("http://") || target.startsWith("https://") || target.startsWith("content://")) {
+                    Uri.parse(target)
+                } else {
+                    Uri.fromFile(File(target))
+                }
+                val itemBuilder = MediaItem.Builder().setUri(mediaUri)
+
+                // Attach external subtitle if selected
+                externalSubtitleUri?.let { subUri ->
+                    val subStr = subUri.toString().lowercase()
+                    val mime = when {
+                        subStr.contains(".vtt") -> MimeTypes.TEXT_VTT
+                        subStr.contains(".ass") || subStr.contains(".ssa") -> MimeTypes.TEXT_SSA
+                        else -> MimeTypes.APPLICATION_SUBRIP
+                    }
+                    val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                        .setMimeType(mime)
+                        .setLabel(externalSubtitleName ?: "外挂字幕")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                    itemBuilder.setSubtitleConfigurations(listOf(subConfig))
+                }
+
+                exoPlayer.setMediaItem(itemBuilder.build())
+                exoPlayer.prepare()
+                val resumePos = when {
+                    externalSubtitleUri != null && currentPositionMs > 1000L -> currentPositionMs
+                    currentEpIndex == session.episodeIndex && currentLineIndex == session.lineIndex && session.startPositionMs > 3000L -> session.startPositionMs
+                    else -> 0L
+                }
+                if (resumePos > 0L) exoPlayer.seekTo(resumePos)
+                exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                exoPlayer.repeatMode = if (loopSingle) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                exoPlayer.playWhenReady = true
+            }.onFailure { err ->
+                isBuffering = false
+                if (!tryAutoFailoverLine()) {
+                    playerError = "流地址初始化异常 (${err.message ?: "格式不支持"})，可一键换源或切换内核"
+                }
+            }
+        } else {
+            resolvedStreamUrl = rawStreamUrl
         }
     }
 
     LaunchedEffect(exoPlayer, playbackSpeed, isLongPressBoosting, loopSingle) {
-        exoPlayer?.let {
-            val effectiveSpeed = if (isLongPressBoosting) preferences.longPressSpeed else playbackSpeed
-            it.playbackParameters = PlaybackParameters(effectiveSpeed)
-            it.repeatMode = if (loopSingle) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (exoPlayer != null && !isPlayerReleased) {
+            runCatching {
+                val effectiveSpeed = if (isLongPressBoosting) preferences.longPressSpeed else playbackSpeed
+                exoPlayer.playbackParameters = PlaybackParameters(effectiveSpeed)
+                exoPlayer.repeatMode = if (loopSingle) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            }
         }
     }
 
@@ -352,12 +508,19 @@ fun CinePlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
-                    durationMs = exoPlayer?.duration?.coerceAtLeast(0L) ?: 0L
+                if (state == Player.STATE_READY && exoPlayer != null && !isPlayerReleased) {
+                    durationMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+                    tracksSnapshot = runCatching { extractTracksSnapshot(exoPlayer.currentTracks) }
+                        .getOrDefault(PlayerTracksSnapshot())
                 }
                 if (state == Player.STATE_ENDED && autoPlayNext && !loopSingle) {
                     playNextEpisode()
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                tracksSnapshot = runCatching { extractTracksSnapshot(tracks) }
+                    .getOrDefault(PlayerTracksSnapshot())
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -366,36 +529,88 @@ fun CinePlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                playerError = "播放解码受限 (${error.errorCodeName})，可切换软解内核、WebView 嗅探或投播外部 APP"
+                if (!tryAutoFailoverLine()) {
+                    playerError = "当前线路解码失败 (${error.errorCodeName})，请点击下方「全网换源」或切换内核"
+                }
             }
         }
         exoPlayer?.addListener(listener)
         onDispose {
+            isPlayerReleased = true
             if (exoPlayer != null) {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration.coerceAtLeast(0L)
-                if (pos > 1000L) {
-                    onSaveProgress(
-                        WatchHistoryEntity(
-                            vodKey = session.vodDetail.vodKey,
-                            sourceId = session.vodDetail.sourceId,
-                            sourceName = session.vodDetail.sourceName,
-                            vodId = session.vodDetail.vodId,
-                            title = session.vodDetail.title,
-                            posterUrl = session.vodDetail.posterUrl,
-                            localDrawableName = session.vodDetail.localDrawableName,
-                            episodeIndex = currentEpIndex,
-                            episodeName = currentEpisode?.name ?: "正片",
-                            lineIndex = currentLineIndex,
-                            playUrl = streamUrl,
-                            positionMs = pos,
-                            durationMs = dur
+                runCatching {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
+                    if (pos > 1000L) {
+                        onSaveProgress(
+                            WatchHistoryEntity(
+                                vodKey = session.vodDetail.vodKey,
+                                sourceId = session.vodDetail.sourceId,
+                                sourceName = session.vodDetail.sourceName,
+                                vodId = session.vodDetail.vodId,
+                                title = session.vodDetail.title,
+                                posterUrl = session.vodDetail.posterUrl,
+                                localDrawableName = session.vodDetail.localDrawableName,
+                                episodeIndex = currentEpIndex,
+                                episodeName = currentEpisode?.name ?: "正片",
+                                lineIndex = currentLineIndex,
+                                playUrl = rawStreamUrl,
+                                positionMs = pos,
+                                durationMs = dur
+                            )
                         )
-                    )
+                    }
+                    exoPlayer.removeListener(listener)
+                    exoPlayer.release()
                 }
-                exoPlayer.removeListener(listener)
-                exoPlayer.release()
             }
+        }
+    }
+
+    // Track selection helpers
+    fun applyVideoTrackSelection(opt: TrackOption) {
+        if (exoPlayer == null || isPlayerReleased) return
+        runCatching {
+            val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            if (opt.isAuto || opt.groupIndex < 0) {
+                builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            } else {
+                val group = exoPlayer.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup
+                if (group != null) {
+                    builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                }
+            }
+            exoPlayer.trackSelectionParameters = builder.build()
+            gestureHud = GestureHudState(GestureHudType.INFO, "画质：${opt.label}")
+        }
+    }
+
+    fun applyAudioTrackSelection(opt: TrackOption) {
+        if (exoPlayer == null || isPlayerReleased) return
+        runCatching {
+            val group = exoPlayer.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup ?: return
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                .build()
+            gestureHud = GestureHudState(GestureHudType.INFO, "音轨：${opt.label}")
+        }
+    }
+
+    fun applySubtitleTrackSelection(opt: TrackOption) {
+        if (exoPlayer == null || isPlayerReleased) return
+        runCatching {
+            val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            if (opt.isOff || opt.groupIndex < 0) {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            } else {
+                val group = exoPlayer.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup
+                if (group != null) {
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                }
+            }
+            exoPlayer.trackSelectionParameters = builder.build()
+            gestureHud = GestureHudState(GestureHudType.INFO, "字幕：${opt.label}")
         }
     }
 
@@ -404,67 +619,63 @@ fun CinePlayerScreen(
         var tick = 0
         while (true) {
             delay(400L)
-            if (exoPlayer != null) {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration.coerceAtLeast(0L)
-                currentPositionMs = pos
-                bufferedPositionMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-                if (dur > 0L) durationMs = dur
+            if (exoPlayer != null && !isPlayerReleased) {
+                runCatching {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
+                    currentPositionMs = pos
+                    bufferedPositionMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+                    if (dur > 0L) durationMs = dur
 
-                // A-B Repeat Loop
-                val start = abStartMs
-                val end = abEndMs
-                if (start != null && end != null && end > start + 1000L && pos >= end) {
-                    exoPlayer.seekTo(start)
-                }
-
-                // Auto Skip Intro
-                if (autoSkipIntro && introSec > 5 && !introTriggeredForEp && dur > introSec * 1000L + 15000L) {
-                    if (pos in 400L..(introSec * 1000L - 1500L)) {
-                        introTriggeredForEp = true
-                        undoIntroPosition = pos
-                        exoPlayer.seekTo(introSec * 1000L)
-                        skipIntroBanner = "已跳过片头 ${formatDurationMs(introSec * 1000L)}"
+                    val start = abStartMs
+                    val end = abEndMs
+                    if (start != null && end != null && end > start + 1000L && pos >= end) {
+                        exoPlayer.seekTo(start)
                     }
-                }
 
-                // Smart Outro Countdown
-                if (autoSkipOutro && outroSec > 5 && !outroCancelledForEp && nextEpisode != null && dur > outroSec * 1000L + 20000L) {
-                    val remainingMs = dur - pos
-                    if (remainingMs in 1000L..(outroSec * 1000L)) {
-                        if (outroCountdownSec == null) {
-                            outroCountdownSec = 3
+                    if (autoSkipIntro && introSec > 5 && !introTriggeredForEp && dur > introSec * 1000L + 15000L) {
+                        if (pos in 400L..(introSec * 1000L - 1500L)) {
+                            introTriggeredForEp = true
+                            undoIntroPosition = pos
+                            exoPlayer.seekTo(introSec * 1000L)
+                            skipIntroBanner = "已跳过片头 ${formatDurationMs(introSec * 1000L)}"
                         }
-                    } else {
-                        outroCountdownSec = null
                     }
-                }
 
-                tick++
-                if (tick % 12 == 0 && pos > 2000L) {
-                    onSaveProgress(
-                        WatchHistoryEntity(
-                            vodKey = session.vodDetail.vodKey,
-                            sourceId = session.vodDetail.sourceId,
-                            sourceName = session.vodDetail.sourceName,
-                            vodId = session.vodDetail.vodId,
-                            title = session.vodDetail.title,
-                            posterUrl = session.vodDetail.posterUrl,
-                            localDrawableName = session.vodDetail.localDrawableName,
-                            episodeIndex = currentEpIndex,
-                            episodeName = currentEpisode?.name ?: "正片",
-                            lineIndex = currentLineIndex,
-                            playUrl = streamUrl,
-                            positionMs = pos,
-                            durationMs = dur
+                    if (autoSkipOutro && outroSec > 5 && !outroCancelledForEp && nextEpisode != null && dur > outroSec * 1000L + 20000L) {
+                        val remainingMs = dur - pos
+                        if (remainingMs in 1000L..(outroSec * 1000L)) {
+                            if (outroCountdownSec == null) outroCountdownSec = 3
+                        } else {
+                            outroCountdownSec = null
+                        }
+                    }
+
+                    tick++
+                    if (tick % 12 == 0 && pos > 2000L) {
+                        onSaveProgress(
+                            WatchHistoryEntity(
+                                vodKey = session.vodDetail.vodKey,
+                                sourceId = session.vodDetail.sourceId,
+                                sourceName = session.vodDetail.sourceName,
+                                vodId = session.vodDetail.vodId,
+                                title = session.vodDetail.title,
+                                posterUrl = session.vodDetail.posterUrl,
+                                localDrawableName = session.vodDetail.localDrawableName,
+                                episodeIndex = currentEpIndex,
+                                episodeName = currentEpisode?.name ?: "正片",
+                                lineIndex = currentLineIndex,
+                                playUrl = rawStreamUrl,
+                                positionMs = pos,
+                                durationMs = dur
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
     }
 
-    // Outro countdown ticker
     LaunchedEffect(outroCountdownSec) {
         val current = outroCountdownSec ?: return@LaunchedEffect
         if (current <= 0) {
@@ -472,9 +683,7 @@ fun CinePlayerScreen(
             playNextEpisode()
         } else {
             delay(1000L)
-            if (outroCountdownSec == current) {
-                outroCountdownSec = current - 1
-            }
+            if (outroCountdownSec == current) outroCountdownSec = current - 1
         }
     }
 
@@ -499,17 +708,24 @@ fun CinePlayerScreen(
         }
     }
 
+    LaunchedEffect(streamStatusBanner) {
+        if (streamStatusBanner != null) {
+            delay(3600L)
+            streamStatusBanner = null
+        }
+    }
+
     LaunchedEffect(sleepTimerMinutes) {
         if (sleepTimerMinutes > 0) {
             delay(sleepTimerMinutes * 60_000L)
-            exoPlayer?.pause()
+            if (!isPlayerReleased) runCatching { exoPlayer?.pause() }
             sleepTimerMinutes = 0
             Toast.makeText(context, "定时关闭生效，已为您暂停播放", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val videoFmt = exoPlayer?.videoFormat
-    val audioFmt = exoPlayer?.audioFormat
+    val videoFmt = if (!isPlayerReleased) runCatching { exoPlayer?.videoFormat }.getOrNull() else null
+    val audioFmt = if (!isPlayerReleased) runCatching { exoPlayer?.audioFormat }.getOrNull() else null
     val resolutionTag = if (videoFmt != null && videoFmt.height > 0) {
         when {
             videoFmt.height >= 2100 -> "4K UHD"
@@ -518,14 +734,14 @@ fun CinePlayerScreen(
             videoFmt.height >= 700 -> "720P"
             else -> "${videoFmt.height}P"
         }
-    } else if (streamUrl.contains(".m3u8", ignoreCase = true)) {
+    } else if (resolvedStreamUrl.contains(".m3u8", ignoreCase = true)) {
         "HLS"
     } else {
         "HD"
     }
 
     val trackSummaryText = buildString {
-        append("载体：${activeCarrier.displayName}\n")
+        append("载体：${activeCarrier.displayName} · 滤镜：${picturePreset.label} · 增益：${audioBoostPercent}%\n")
         append("视频：${videoFmt?.width ?: 0}x${videoFmt?.height ?: 0} · ${videoFmt?.frameRate?.toInt() ?: 0}fps · ${videoFmt?.sampleMimeType ?: "auto"}\n")
         append("音频：${audioFmt?.channelCount ?: 2}ch · ${(audioFmt?.sampleRate ?: 48000) / 1000}kHz · ${audioFmt?.sampleMimeType ?: "aac"}")
     }
@@ -552,43 +768,43 @@ fun CinePlayerScreen(
                     .aspectRatio(16f / 9f)
             }
                 .background(Color.Black)
-                .pointerInput(isScreenLocked, preferences.gestureControlsEnabled) {
+                .pointerInput(isScreenLocked, preferences.gestureControlsEnabled, exoPlayer, isPlayerReleased) {
                     detectTapGestures(
                         onTap = { controlsVisible = !controlsVisible },
                         onDoubleTap = { offset ->
-                            if (isScreenLocked || exoPlayer == null) return@detectTapGestures
+                            if (isScreenLocked || exoPlayer == null || isPlayerReleased) return@detectTapGestures
                             val third = size.width / 3f
-                            when {
-                                offset.x < third -> {
-                                    val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    exoPlayer.seekTo(target)
-                                    gestureHud = GestureHudState(GestureHudType.SEEK, "快退 10 秒 · ${formatDurationMs(target)}")
-                                }
-                                offset.x > third * 2f -> {
-                                    val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
-                                    exoPlayer.seekTo(target)
-                                    gestureHud = GestureHudState(GestureHudType.SEEK, "快进 10 秒 · ${formatDurationMs(target)}")
-                                }
-                                else -> {
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    gestureHud = GestureHudState(GestureHudType.INFO, if (exoPlayer.isPlaying) "继续播放" else "已暂停")
+                            runCatching {
+                                when {
+                                    offset.x < third -> {
+                                        val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                        exoPlayer.seekTo(target)
+                                        gestureHud = GestureHudState(GestureHudType.SEEK, "快退 10 秒 · ${formatDurationMs(target)}")
+                                    }
+                                    offset.x > third * 2f -> {
+                                        val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
+                                        exoPlayer.seekTo(target)
+                                        gestureHud = GestureHudState(GestureHudType.SEEK, "快进 10 秒 · ${formatDurationMs(target)}")
+                                    }
+                                    else -> {
+                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        gestureHud = GestureHudState(GestureHudType.INFO, if (exoPlayer.isPlaying) "继续播放" else "已暂停")
+                                    }
                                 }
                             }
                         },
                         onLongPress = {
-                            if (!isScreenLocked && exoPlayer != null) {
+                            if (!isScreenLocked && exoPlayer != null && !isPlayerReleased) {
                                 isLongPressBoosting = true
                             }
                         },
                         onPress = {
                             tryAwaitRelease()
-                            if (isLongPressBoosting) {
-                                isLongPressBoosting = false
-                            }
+                            if (isLongPressBoosting) isLongPressBoosting = false
                         }
                     )
                 }
-                .pointerInput(isScreenLocked, preferences.gestureControlsEnabled, exoPlayer) {
+                .pointerInput(isScreenLocked, preferences.gestureControlsEnabled, exoPlayer, isPlayerReleased) {
                     if (!preferences.gestureControlsEnabled) return@pointerInput
                     var dragStartX = 0f
                     var accumDx = 0f
@@ -604,33 +820,39 @@ fun CinePlayerScreen(
                             change.consume()
                             accumDx += dragAmount.x
                             accumDy += dragAmount.y
-                            if (abs(accumDx) > abs(accumDy) && abs(accumDx) > 34f && exoPlayer != null) {
-                                val deltaMs = (accumDx * 85f).toLong()
-                                val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
-                                exoPlayer.seekTo(target)
-                                gestureHud = GestureHudState(
-                                    GestureHudType.SEEK,
-                                    "${formatDurationMs(target)} / ${formatDurationMs(durationMs)}",
-                                    (target.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-                                )
+                            if (abs(accumDx) > abs(accumDy) && abs(accumDx) > 34f && exoPlayer != null && !isPlayerReleased) {
+                                runCatching {
+                                    val deltaMs = (accumDx * 85f).toLong()
+                                    val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+                                    exoPlayer.seekTo(target)
+                                    gestureHud = GestureHudState(
+                                        GestureHudType.SEEK,
+                                        "${formatDurationMs(target)} / ${formatDurationMs(durationMs)}",
+                                        (target.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                                    )
+                                }
                                 accumDx = 0f
                             } else if (abs(accumDy) > abs(accumDx) && abs(accumDy) > 24f) {
                                 val isLeft = dragStartX < size.width / 2f
                                 if (isLeft && activity != null) {
-                                    val lp = activity.window.attributes
-                                    val cur = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
-                                    val next = (cur - accumDy / 580f).coerceIn(0.05f, 1f)
-                                    lp.screenBrightness = next
-                                    activity.window.attributes = lp
-                                    gestureHud = GestureHudState(GestureHudType.BRIGHTNESS, "屏幕亮度 ${(next * 100).toInt()}%", next)
+                                    runCatching {
+                                        val lp = activity.window.attributes
+                                        val cur = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
+                                        val next = (cur - accumDy / 580f).coerceIn(0.05f, 1f)
+                                        lp.screenBrightness = next
+                                        activity.window.attributes = lp
+                                        gestureHud = GestureHudState(GestureHudType.BRIGHTNESS, "屏幕亮度 ${(next * 100).toInt()}%", next)
+                                    }
                                 } else {
-                                    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                                    val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                    val nextVol = (curVol + if (accumDy < 0) 1 else -1).coerceIn(0, maxVol)
-                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                                    val pct = nextVol.toFloat() / maxVol.toFloat()
-                                    gestureHud = GestureHudState(GestureHudType.VOLUME, "媒体音量 ${(pct * 100).toInt()}%", pct)
+                                    runCatching {
+                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching
+                                        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                        val nextVol = (curVol + if (accumDy < 0) 1 else -1).coerceIn(0, maxVol)
+                                        am.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                        val pct = nextVol.toFloat() / maxVol.toFloat()
+                                        gestureHud = GestureHudState(GestureHudType.VOLUME, "媒体音量 ${(pct * 100).toInt()}%", pct)
+                                    }
                                 }
                                 accumDy = 0f
                             }
@@ -638,7 +860,7 @@ fun CinePlayerScreen(
                     )
                 }
         ) {
-            // Video Surface with Hardware Mirror Flip support
+            // Video Surface with Hardware Mirror Flip + Cinema Picture Filter Preset
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -648,7 +870,7 @@ fun CinePlayerScreen(
             ) {
                 when (activeCarrier) {
                     PlayerCarrierType.EXO_HARDWARE, PlayerCarrierType.EXO_SOFTWARE -> {
-                        if (exoPlayer != null) {
+                        if (exoPlayer != null && !isPlayerReleased) {
                             AndroidView(
                                 factory = { ctx ->
                                     PlayerView(ctx).apply {
@@ -661,13 +883,15 @@ fun CinePlayerScreen(
                                     }
                                 },
                                 update = { view ->
-                                    view.player = exoPlayer
-                                    view.resizeMode = when (aspectRatioMode) {
-                                        AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                        AspectRatioMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        AspectRatioMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
-                                        AspectRatioMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+                                    if (!isPlayerReleased) {
+                                        view.player = exoPlayer
+                                        view.resizeMode = when (aspectRatioMode) {
+                                            AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            AspectRatioMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                            AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                            AspectRatioMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+                                            AspectRatioMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize()
@@ -675,15 +899,82 @@ fun CinePlayerScreen(
                         }
                     }
                     PlayerCarrierType.SYSTEM_NATIVE -> NativeSystemVideoCarrier(
-                        streamUrl = streamUrl,
+                        streamUrl = resolvedStreamUrl,
                         onReady = { isBuffering = false },
                         onError = {
                             isBuffering = false
-                            playerError = "原生系统载体无法解码此流，请切换至 Media3 极速内核"
+                            playerError = "原生系统载体无法解码此流，请切换至 Media3 极速内核或一键换源"
                         }
                     )
-                    PlayerCarrierType.WEBVIEW_CARRIER -> WebViewSnifferCarrier(streamUrl = streamUrl)
+                    PlayerCarrierType.WEBVIEW_CARRIER -> WebViewSnifferCarrier(
+                        streamUrl = rawStreamUrl,
+                        customUserAgent = session.customUserAgent,
+                        customReferer = session.customReferer,
+                        onStreamSniffed = { sniffedUrl ->
+                            sniffedWebViewStream = sniffedUrl
+                        }
+                    )
                     PlayerCarrierType.EXTERNAL_APP -> Unit
+                }
+
+                // Cinema Color Filter Tint Overlay
+                if (picturePreset != CinemaPicturePreset.STANDARD) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(picturePreset.overlayColor)
+                    )
+                }
+            }
+
+            // Live WebView Sniffed Stream Handoff Pill!
+            androidx.compose.animation.AnimatedVisibility(
+                visible = activeCarrier == PlayerCarrierType.WEBVIEW_CARRIER && !sniffedWebViewStream.isNullOrBlank(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 54.dp)
+            ) {
+                LiquidGlassCapsule(
+                    onClick = {
+                        val url = sniffedWebViewStream ?: return@LiquidGlassCapsule
+                        resolvedStreamUrl = url
+                        sniffedWebViewStream = null
+                        activeCarrier = PlayerCarrierType.EXO_HARDWARE
+                        streamStatusBanner = "已接管嗅探直链 · 切换极速硬解内核"
+                    },
+                    shape = CircleShape,
+                    highlighted = true
+                ) {
+                    Text(
+                        text = "已嗅探高清直链 · 点击切回极速硬解",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            // Smart Stream Status Banner (Auto-failover / Sniffing notification)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = streamStatusBanner != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 14.dp)
+            ) {
+                LiquidGlassCapsule(
+                    shape = CircleShape,
+                    darkGlassOverride = true
+                ) {
+                    Text(
+                        text = streamStatusBanner.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
 
@@ -718,53 +1009,80 @@ fun CinePlayerScreen(
                 LongPressSpeedRibbon(speed = preferences.longPressSpeed, accentColor = cineColors.accentPrimary)
             }
 
-            // Buffering Spinner
-            if (isBuffering && activeCarrier != PlayerCarrierType.WEBVIEW_CARRIER && playerError == null) {
+            // Buffering / Resolving Spinner
+            if ((isBuffering || isResolvingStream) && activeCarrier != PlayerCarrierType.WEBVIEW_CARRIER && playerError == null) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.56f),
-                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.60f),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
-                    CircularProgressIndicator(
-                        color = cineColors.accentPrimary,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier
-                            .padding(14.dp)
-                            .size(30.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = cineColors.accentPrimary,
+                            strokeWidth = 2.6.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (isResolvingStream) {
+                            Text("正在智能嗅探高清直链...", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
 
-            // Error Recovery Card
+            // Enhanced 4-Way Error Recovery Card (Cross-Source Rescue + Soft Decode + Sniffer + External)
             if (playerError != null) {
                 Surface(
-                    color = Color(0xE8101016),
+                    color = Color(0xEC101016),
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, cineColors.accentPrimary.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, cineColors.accentPrimary.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(20.dp)
+                        .padding(16.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier.padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(playerError.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(
-                                onClick = { openControlPanel(PlayerDrawerTab.CARRIER) },
+                                onClick = { openControlPanel(PlayerDrawerTab.SOURCES) },
                                 color = cineColors.accentPrimary,
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("切换内核/外播", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                Text("全网换源", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
                             }
                             Surface(
-                                onClick = { openControlPanel(PlayerDrawerTab.EPISODES) },
+                                onClick = {
+                                    playerError = null
+                                    activeCarrier = PlayerCarrierType.EXO_SOFTWARE
+                                },
                                 color = Color.White.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("切换线路", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                Text("切软解", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                            }
+                            Surface(
+                                onClick = {
+                                    playerError = null
+                                    activeCarrier = PlayerCarrierType.WEBVIEW_CARRIER
+                                },
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("网页嗅探", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                            }
+                            Surface(
+                                onClick = { openControlPanel(PlayerDrawerTab.CARRIER) },
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("外播", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                             }
                         }
                     }
@@ -803,7 +1121,7 @@ fun CinePlayerScreen(
                     ) {
                         Text(skipIntroBanner.orEmpty(), color = Color.White, style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = {
-                            exoPlayer?.seekTo(undoIntroPosition)
+                            if (!isPlayerReleased) runCatching { exoPlayer?.seekTo(undoIntroPosition) }
                             skipIntroBanner = null
                         }) {
                             Text("撤销", color = cineColors.accentPrimary, fontWeight = FontWeight.Bold)
@@ -812,7 +1130,7 @@ fun CinePlayerScreen(
                 }
             }
 
-            // Netflix-style Manual Skip Intro Pill (when auto-skip is off)
+            // Netflix-style Manual Skip Intro Pill
             androidx.compose.animation.AnimatedVisibility(
                 visible = showManualSkipIntroPill,
                 enter = fadeIn(),
@@ -823,7 +1141,9 @@ fun CinePlayerScreen(
             ) {
                 NetflixSkipIntroPill(
                     introSec = introSec,
-                    onSkipNow = { exoPlayer?.seekTo(introSec * 1000L) }
+                    onSkipNow = {
+                        if (!isPlayerReleased) runCatching { exoPlayer?.seekTo(introSec * 1000L) }
+                    }
                 )
             }
 
@@ -944,6 +1264,12 @@ fun CinePlayerScreen(
                             }
 
                             IconButton(
+                                onClick = { openControlPanel(PlayerDrawerTab.SOURCES) },
+                                modifier = Modifier.testTag("player_rescue_source_button")
+                            ) {
+                                Icon(Icons.Filled.SwapHoriz, contentDescription = "全网换源", tint = Color.White)
+                            }
+                            IconButton(
                                 onClick = { openControlPanel(PlayerDrawerTab.CARRIER) },
                                 modifier = Modifier.testTag("player_carrier_button")
                             ) {
@@ -999,7 +1325,7 @@ fun CinePlayerScreen(
                         }
 
                         // CENTER ELASTIC LIQUID GLASS CINEMA TRANSPORT CLUSTER
-                        if (exoPlayer != null) {
+                        if (exoPlayer != null && !isPlayerReleased) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
                                 horizontalArrangement = Arrangement.spacedBy(26.dp),
@@ -1007,9 +1333,11 @@ fun CinePlayerScreen(
                             ) {
                                 LiquidGlassOrb(
                                     onClick = {
-                                        val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                        exoPlayer.seekTo(target)
-                                        gestureHud = GestureHudState(GestureHudType.SEEK, "快退 10 秒")
+                                        runCatching {
+                                            val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                            exoPlayer.seekTo(target)
+                                            gestureHud = GestureHudState(GestureHudType.SEEK, "快退 10 秒")
+                                        }
                                     },
                                     size = 46.dp,
                                     darkGlassOverride = true
@@ -1018,7 +1346,9 @@ fun CinePlayerScreen(
                                 }
 
                                 LiquidGlassOrb(
-                                    onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                                    onClick = {
+                                        runCatching { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }
+                                    },
                                     size = 64.dp,
                                     darkGlassOverride = true,
                                     modifier = Modifier.testTag("player_play_pause_button")
@@ -1033,9 +1363,11 @@ fun CinePlayerScreen(
 
                                 LiquidGlassOrb(
                                     onClick = {
-                                        val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
-                                        exoPlayer.seekTo(target)
-                                        gestureHud = GestureHudState(GestureHudType.SEEK, "快进 10 秒")
+                                        runCatching {
+                                            val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
+                                            exoPlayer.seekTo(target)
+                                            gestureHud = GestureHudState(GestureHudType.SEEK, "快进 10 秒")
+                                        }
                                     },
                                     size = 46.dp,
                                     darkGlassOverride = true
@@ -1052,7 +1384,7 @@ fun CinePlayerScreen(
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = if (isFullscreen) 20.dp else 12.dp, vertical = 8.dp)
                         ) {
-                            if (exoPlayer != null) {
+                            if (exoPlayer != null && !isPlayerReleased) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1074,7 +1406,7 @@ fun CinePlayerScreen(
                                         accentColor = cineColors.accentPrimary,
                                         onSeekTo = { target ->
                                             currentPositionMs = target
-                                            exoPlayer.seekTo(target)
+                                            runCatching { exoPlayer.seekTo(target) }
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1092,7 +1424,7 @@ fun CinePlayerScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (episodes.size > 1) {
@@ -1104,7 +1436,7 @@ fun CinePlayerScreen(
                                         }
                                     }
                                     HudActionPill(
-                                        label = "片头${introSec}s · 片尾${outroSec}s",
+                                        label = "片头${introSec}s·尾${outroSec}s",
                                         highlighted = autoSkipIntro || autoSkipOutro,
                                         accent = cineColors.accentPrimary,
                                         onClick = { openControlPanel(PlayerDrawerTab.SKIP_AB) },
@@ -1140,7 +1472,7 @@ fun CinePlayerScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     HudActionPill(
-                                        label = "选集 (${currentEpIndex + 1}/${episodes.size.coerceAtLeast(1)})",
+                                        label = "选集(${currentEpIndex + 1}/${episodes.size.coerceAtLeast(1)})",
                                         highlighted = false,
                                         accent = cineColors.accentPrimary,
                                         onClick = { openControlPanel(PlayerDrawerTab.EPISODES) }
@@ -1194,6 +1526,8 @@ fun CinePlayerScreen(
                         abEndMs = abEndMs,
                         speed = playbackSpeed,
                         aspectRatio = aspectRatioMode,
+                        picturePreset = picturePreset,
+                        audioBoostPercent = audioBoostPercent,
                         isMirrored = isMirrored,
                         loopSingle = loopSingle,
                         autoPlayNext = autoPlayNext,
@@ -1202,6 +1536,9 @@ fun CinePlayerScreen(
                         activeCarrier = activeCarrier,
                         externalPlayers = externalPlayers,
                         trackSummary = trackSummaryText,
+                        tracksSnapshot = tracksSnapshot,
+                        isSearchingAlternatives = isSearchingAlternatives,
+                        crossSourceMatches = crossSourceMatches,
                         onSelectLineEpisode = { l, e ->
                             currentLineIndex = l
                             currentEpIndex = e
@@ -1226,20 +1563,34 @@ fun CinePlayerScreen(
                         },
                         onSpeedChange = { playbackSpeed = it },
                         onAspectChange = { aspectRatioMode = it },
+                        onPicturePresetChange = { picturePreset = it },
+                        onAudioBoostChange = { audioBoostPercent = it },
+                        onSelectVideoTrack = { applyVideoTrackSelection(it) },
+                        onSelectAudioTrack = { applyAudioTrackSelection(it) },
+                        onSelectSubtitleTrack = { applySubtitleTrackSelection(it) },
+                        onPickLocalSubtitle = {
+                            subtitlePickerLauncher.launch(arrayOf("*/*"))
+                        },
                         onMirrorToggle = { isMirrored = it },
                         onLoopToggle = { loopSingle = it },
                         onAutoNextToggle = { autoPlayNext = it },
                         onSleepTimerChange = { sleepTimerMinutes = it },
                         onShowStatsToggle = { showStatsHud = it },
+                        onSearchAlternatives = {
+                            onSearchAlternatives(session.vodDetail.title, session.vodDetail.sourceId)
+                        },
+                        onSelectAlternativeSource = { match ->
+                            onSwitchToAlternativeSource(match, currentEpIndex, currentPositionMs)
+                        },
                         onSelectCarrier = {
                             activeCarrier = it
                             onCarrierSelected(it)
                         },
                         onLaunchExternal = { extApp ->
-                            exoPlayer?.pause()
+                            if (!isPlayerReleased) runCatching { exoPlayer?.pause() }
                             ExternalPlayerHelper.launchInExternalPlayer(
                                 context = context,
-                                streamOrFilePath = streamUrl,
+                                streamOrFilePath = resolvedStreamUrl.ifBlank { rawStreamUrl },
                                 title = "${session.vodDetail.title} - ${currentEpisode?.name ?: ""}",
                                 positionMs = currentPositionMs,
                                 packageName = extApp?.packageName
@@ -1253,7 +1604,7 @@ fun CinePlayerScreen(
         }
 
         // ============================================================
-        // PORTRAIT FLAGSHIP TABBED CINEMA DECK (Bilibili / Infuse style)
+        // PORTRAIT FLAGSHIP TABBED CINEMA DECK
         // ============================================================
         if (!isFullscreen) {
             PortraitCinemaDeck(
@@ -1266,6 +1617,8 @@ fun CinePlayerScreen(
                 outroSec = outroSec,
                 isMirrored = isMirrored,
                 abActive = abStartMs != null && abEndMs != null,
+                hasExternalSub = externalSubtitleUri != null,
+                audioBoostPercent = audioBoostPercent,
                 selectedTab = portraitDeckTab,
                 reverseEpisodes = reverseEpisodeList,
                 trackSummary = trackSummaryText,
@@ -1276,6 +1629,13 @@ fun CinePlayerScreen(
                     currentEpIndex = e
                 },
                 onOpenSkipSheet = { showSkipSheet = true },
+                onOpenTrackSheet = { showTrackSheet = true },
+                onOpenCrossSourceSheet = {
+                    showCrossSourceSheet = true
+                    if (crossSourceMatches.isEmpty() && !isSearchingAlternatives) {
+                        onSearchAlternatives(session.vodDetail.title, session.vodDetail.sourceId)
+                    }
+                },
                 onOpenCarrierSheet = { showCarrierSheet = true },
                 onOpenSettingsSheet = { showSettingsSheet = true },
                 onToggleMirror = {
@@ -1300,8 +1660,9 @@ fun CinePlayerScreen(
                     }
                 },
                 onDownloadCurrent = {
-                    if (streamUrl.startsWith("http")) {
-                        onDownloadEpisode(currentEpIndex, currentEpisode?.name ?: "正片", streamUrl)
+                    val urlToSave = resolvedStreamUrl.ifBlank { rawStreamUrl }
+                    if (urlToSave.startsWith("http")) {
+                        onDownloadEpisode(currentEpIndex, currentEpisode?.name ?: "正片", urlToSave)
                         Toast.makeText(context, "已加入本地离线缓存队列", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "当前正在播放本地离线文件", Toast.LENGTH_SHORT).show()
@@ -1332,17 +1693,54 @@ fun CinePlayerScreen(
         PlayerAdvancedSettingsSheet(
             speed = playbackSpeed,
             aspectRatio = aspectRatioMode,
+            picturePreset = picturePreset,
+            audioBoostPercent = audioBoostPercent,
             loopSingle = loopSingle,
             autoPlayNext = autoPlayNext,
             sleepTimerMinutes = sleepTimerMinutes,
             showStatsHud = showStatsHud,
             onSpeedChange = { playbackSpeed = it },
             onAspectChange = { aspectRatioMode = it },
+            onPicturePresetChange = { picturePreset = it },
+            onAudioBoostChange = { audioBoostPercent = it },
             onLoopChange = { loopSingle = it },
             onAutoNextChange = { autoPlayNext = it },
             onSleepTimerChange = { sleepTimerMinutes = it },
             onShowStatsChange = { showStatsHud = it },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showTrackSheet) {
+        TrackAndSubtitleSheet(
+            tracks = tracksSnapshot,
+            externalSubtitleName = externalSubtitleName,
+            onSelectVideoTrack = { applyVideoTrackSelection(it) },
+            onSelectAudioTrack = { applyAudioTrackSelection(it) },
+            onSelectSubtitleTrack = { applySubtitleTrackSelection(it) },
+            onPickLocalSubtitle = { subtitlePickerLauncher.launch(arrayOf("*/*")) },
+            onLoadSubtitleUrl = { url ->
+                externalSubtitleUri = Uri.parse(url)
+                externalSubtitleName = url.substringAfterLast("/").ifBlank { "网络字幕" }
+            },
+            onClearExternalSubtitle = {
+                externalSubtitleUri = null
+                externalSubtitleName = null
+            },
+            onDismiss = { showTrackSheet = false }
+        )
+    }
+
+    if (showCrossSourceSheet) {
+        CrossSourceRescueSheet(
+            title = session.vodDetail.title,
+            isSearching = isSearchingAlternatives,
+            matches = crossSourceMatches,
+            onRetrySearch = { onSearchAlternatives(session.vodDetail.title, session.vodDetail.sourceId) },
+            onSelectMatch = { match ->
+                onSwitchToAlternativeSource(match, currentEpIndex, currentPositionMs)
+            },
+            onDismiss = { showCrossSourceSheet = false }
         )
     }
 
@@ -1355,10 +1753,10 @@ fun CinePlayerScreen(
                 onCarrierSelected(chosen)
             },
             onLaunchExternal = { extApp ->
-                exoPlayer?.pause()
+                if (!isPlayerReleased) runCatching { exoPlayer?.pause() }
                 ExternalPlayerHelper.launchInExternalPlayer(
                     context = context,
-                    streamOrFilePath = streamUrl,
+                    streamOrFilePath = resolvedStreamUrl.ifBlank { rawStreamUrl },
                     title = "${session.vodDetail.title} - ${currentEpisode?.name ?: ""}",
                     positionMs = currentPositionMs,
                     packageName = extApp?.packageName
@@ -1395,6 +1793,8 @@ private fun PortraitCinemaDeck(
     outroSec: Int,
     isMirrored: Boolean,
     abActive: Boolean,
+    hasExternalSub: Boolean,
+    audioBoostPercent: Int,
     selectedTab: Int,
     reverseEpisodes: Boolean,
     trackSummary: String,
@@ -1402,6 +1802,8 @@ private fun PortraitCinemaDeck(
     onToggleReverse: () -> Unit,
     onSelectLineEpisode: (Int, Int) -> Unit,
     onOpenSkipSheet: () -> Unit,
+    onOpenTrackSheet: () -> Unit,
+    onOpenCrossSourceSheet: () -> Unit,
     onOpenCarrierSheet: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
     onToggleMirror: () -> Unit,
@@ -1420,7 +1822,6 @@ private fun PortraitCinemaDeck(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Title & Technical Specs Bar
         item(key = "portrait_title") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -1459,31 +1860,36 @@ private fun PortraitCinemaDeck(
             }
         }
 
-        // Pro Quick Tool Dock (6 crisp actions in horizontal rail)
+        // Pro Quick Tool Dock (8 flagship actions in horizontal rail)
         item(key = "pro_dock") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
+                item(key = "tool_rescue") {
+                    PortraitProToolButton(Icons.Filled.SwapHoriz, "全网换源", true, onOpenCrossSourceSheet)
+                }
+                item(key = "tool_skip") {
                     PortraitProToolButton(Icons.Filled.FastForward, "片头片尾", true, onOpenSkipSheet)
                 }
-                item {
+                item(key = "tool_tracks") {
+                    PortraitProToolButton(Icons.Filled.ClosedCaption, if (hasExternalSub) "字幕:已挂" else "音轨/字幕", hasExternalSub, onOpenTrackSheet)
+                }
+                item(key = "tool_carrier") {
                     PortraitProToolButton(Icons.AutoMirrored.Filled.OpenInNew, "内核/外播", false, onOpenCarrierSheet)
                 }
-                item {
+                item(key = "tool_download") {
                     PortraitProToolButton(Icons.Filled.Download, "缓存本集", false, onDownloadCurrent)
                 }
-                item {
+                item(key = "tool_mirror") {
                     PortraitProToolButton(Icons.Filled.Flip, if (isMirrored) "镜像:开" else "镜像翻转", isMirrored, onToggleMirror)
                 }
-                item {
+                item(key = "tool_ab") {
                     PortraitProToolButton(Icons.Filled.Repeat, if (abActive) "AB:循环" else "A-B复读", abActive, onToggleAbPoint)
                 }
-                item {
-                    PortraitProToolButton(Icons.Filled.Speed, "高级参数", false, onOpenSettingsSheet)
+                item(key = "tool_pro") {
+                    PortraitProToolButton(Icons.Filled.Speed, if (audioBoostPercent > 100) "增益${audioBoostPercent}%" else "滤镜/增益", audioBoostPercent > 100, onOpenSettingsSheet)
                 }
             }
         }
 
-        // Spring Sliding Segmented Control
         item(key = "deck_segmented") {
             CineSegmentedControl(
                 items = listOf("选集与线路", "画质与手势", "影片档案"),
@@ -1507,12 +1913,15 @@ private fun PortraitCinemaDeck(
                         ) {
                             if (lines.size > 1) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    itemsIndexed(lines) { idx, line ->
+                                    itemsIndexed(lines, key = { idx, l -> "pl_${idx}_${l.name}" }) { idx, line ->
                                         val selected = idx == currentLineIndex
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { onSelectLineEpisode(idx, 0) },
-                                            label = { Text("${line.name} (${line.episodes.size})") },
+                                            onClick = { onSelectLineEpisode(idx, currentEpIndex.coerceIn(0, (line.episodes.size - 1).coerceAtLeast(0))) },
+                                            label = {
+                                                val tag = if (line.isDirectStream) "直链" else "嗅探"
+                                                Text("${line.name} [$tag·${line.episodes.size}]")
+                                            },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = cineColors.accentPrimary,
                                                 selectedLabelColor = Color.White
@@ -1621,7 +2030,7 @@ private fun PortraitCinemaDeck(
                                 GestureInfoTile(Icons.Filled.FastForward, "水平滑动", "精准进度")
                                 GestureInfoTile(Icons.Filled.TouchApp, "双击三区", "快退/暂停/快进")
                                 GestureInfoTile(Icons.Filled.Speed, "长按画面", "临时倍速")
-                                GestureInfoTile(Icons.Filled.Tune, "横屏全屏", "侧滑控制抽屉")
+                                GestureInfoTile(Icons.Filled.Tune, "横屏全屏", "五维侧滑抽屉")
                             }
                         }
                     }
@@ -1750,68 +2159,4 @@ private fun PortraitProToolButton(
             )
         }
     }
-}
-
-@Composable
-private fun NativeSystemVideoCarrier(
-    streamUrl: String,
-    onReady: () -> Unit,
-    onError: () -> Unit
-) {
-    AndroidView(
-        factory = { ctx ->
-            VideoView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                setOnPreparedListener { mp ->
-                    onReady()
-                    mp.start()
-                }
-                setOnErrorListener { _, _, _ ->
-                    onError()
-                    true
-                }
-                setVideoURI(Uri.parse(streamUrl))
-            }
-        },
-        update = { view ->
-            if (view.tag != streamUrl) {
-                view.tag = streamUrl
-                view.setVideoURI(Uri.parse(streamUrl))
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun WebViewSnifferCarrier(streamUrl: String) {
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
-                if (streamUrl.startsWith("http://") || streamUrl.startsWith("https://")) {
-                    loadUrl(streamUrl)
-                }
-            }
-        },
-        update = { webView ->
-            if (webView.tag != streamUrl && (streamUrl.startsWith("http://") || streamUrl.startsWith("https://"))) {
-                webView.tag = streamUrl
-                webView.loadUrl(streamUrl)
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
 }

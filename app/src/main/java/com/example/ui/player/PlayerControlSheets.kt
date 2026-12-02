@@ -20,13 +20,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -55,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AspectRatioMode
 import com.example.data.local.PlayerCarrierType
+import com.example.data.model.CrossSourceMatch
 import com.example.data.model.ExternalPlayerApp
 import com.example.data.model.PlayLine
 import com.example.ui.theme.LocalCineColors
@@ -209,12 +216,16 @@ fun SkipIntroOutroSheet(
 fun PlayerAdvancedSettingsSheet(
     speed: Float,
     aspectRatio: AspectRatioMode,
+    picturePreset: CinemaPicturePreset,
+    audioBoostPercent: Int,
     loopSingle: Boolean,
     autoPlayNext: Boolean,
     sleepTimerMinutes: Int,
     showStatsHud: Boolean,
     onSpeedChange: (Float) -> Unit,
     onAspectChange: (AspectRatioMode) -> Unit,
+    onPicturePresetChange: (CinemaPicturePreset) -> Unit,
+    onAudioBoostChange: (Int) -> Unit,
     onLoopChange: (Boolean) -> Unit,
     onAutoNextChange: (Boolean) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
@@ -235,7 +246,7 @@ fun PlayerAdvancedSettingsSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
         ) {
-            Text("播放器高级控制", style = MaterialTheme.typography.titleLarge)
+            Text("播放器专业音画控制", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(14.dp))
 
             Text("播放倍速", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
@@ -272,6 +283,50 @@ fun PlayerAdvancedSettingsSheet(
             }
 
             Spacer(Modifier.height(14.dp))
+            Text("电影色彩滤镜", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CinemaPicturePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = picturePreset == preset,
+                        onClick = { onPicturePresetChange(preset) },
+                        label = { Text(preset.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cineColors.accentSecondary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp), tint = cineColors.accentPrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("声音响度增益", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
+                }
+                Text(
+                    text = "${audioBoostPercent}%",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (audioBoostPercent > 100) cineColors.accentPrimary else cineColors.textSecondary
+                )
+            }
+            Slider(
+                value = audioBoostPercent.toFloat(),
+                onValueChange = { onAudioBoostChange((it / 10f).roundToInt() * 10) },
+                valueRange = 100f..200f,
+                colors = SliderDefaults.colors(
+                    thumbColor = cineColors.accentPrimary,
+                    activeTrackColor = cineColors.accentPrimary
+                )
+            )
+
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(18.dp), tint = cineColors.accentSecondary)
                 Spacer(Modifier.width(6.dp))
@@ -295,6 +350,305 @@ fun PlayerAdvancedSettingsSheet(
             SettingToggleRow("自动连播下一集", autoPlayNext, onAutoNextChange)
             SettingToggleRow("单集循环播放", loopSingle, onLoopChange)
             SettingToggleRow("显示实时解码 / 码率参数面板", showStatsHud, onShowStatsChange)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TrackAndSubtitleSheet(
+    tracks: PlayerTracksSnapshot,
+    externalSubtitleName: String?,
+    onSelectVideoTrack: (TrackOption) -> Unit,
+    onSelectAudioTrack: (TrackOption) -> Unit,
+    onSelectSubtitleTrack: (TrackOption) -> Unit,
+    onPickLocalSubtitle: () -> Unit,
+    onLoadSubtitleUrl: (String) -> Unit,
+    onClearExternalSubtitle: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cineColors = LocalCineColors.current
+    var subtitleUrlInput by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cineColors.cardSurface,
+        contentColor = cineColors.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.ClosedCaption, contentDescription = null, tint = cineColors.accentPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("画质轨道 · 音轨 · 外挂字幕", style = MaterialTheme.typography.titleLarge)
+            }
+
+            Text("清晰度 / 视频轨道", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tracks.videoQualities.forEach { opt ->
+                    FilterChip(
+                        selected = opt.isSelected,
+                        onClick = { onSelectVideoTrack(opt) },
+                        label = { Text(opt.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cineColors.accentPrimary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            if (tracks.audioTracks.isNotEmpty()) {
+                Text("音轨切换", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tracks.audioTracks.forEach { opt ->
+                        FilterChip(
+                            selected = opt.isSelected,
+                            onClick = { onSelectAudioTrack(opt) },
+                            label = { Text(opt.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = cineColors.accentSecondary,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cineColors.hairlineBorder)
+
+            Text("字幕轨道", style = MaterialTheme.typography.titleSmall, color = cineColors.textSecondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tracks.subtitleTracks.forEach { opt ->
+                    FilterChip(
+                        selected = opt.isSelected,
+                        onClick = { onSelectSubtitleTrack(opt) },
+                        label = { Text(opt.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cineColors.accentPrimary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            if (!externalSubtitleName.isNullOrBlank()) {
+                Surface(
+                    color = cineColors.accentPrimary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "已挂载外挂字幕：$externalSubtitleName",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cineColors.accentPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = onClearExternalSubtitle, shape = RoundedCornerShape(8.dp)) {
+                            Text("卸载", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onPickLocalSubtitle,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Filled.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("导入本地字幕文件 (.srt / .vtt / .ass)")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = subtitleUrlInput,
+                    onValueChange = { subtitleUrlInput = it },
+                    placeholder = { Text("粘贴网络字幕地址 (.srt / .vtt)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (subtitleUrlInput.isNotBlank()) {
+                            onLoadSubtitleUrl(subtitleUrlInput.trim())
+                            subtitleUrlInput = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
+                    modifier = Modifier.height(54.dp)
+                ) {
+                    Text("加载")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CrossSourceRescueSheet(
+    title: String,
+    isSearching: Boolean,
+    matches: List<CrossSourceMatch>,
+    onRetrySearch: () -> Unit,
+    onSelectMatch: (CrossSourceMatch) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cineColors = LocalCineColors.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cineColors.cardSurface,
+        contentColor = cineColors.textPrimary
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(key = "rescue_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = cineColors.accentPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("全网同片智能换源", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                text = "自动并发匹配「$title」的备用高速片源，保留当前集数与进度",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cineColors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = onRetrySearch, shape = RoundedCornerShape(10.dp)) {
+                        Text("重搜")
+                    }
+                }
+            }
+
+            if (isSearching) {
+                item(key = "rescue_loading") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            color = cineColors.accentPrimary,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("正在并发检索全站片源并计算匹配度...", color = cineColors.textSecondary)
+                    }
+                }
+            } else if (matches.isEmpty()) {
+                item(key = "rescue_empty") {
+                    Surface(
+                        color = cineColors.cardElevated,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "暂未在其他启用片源中匹配到同名影片，可前往「片源」页启用更多 API 或恢复内置片源。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cineColors.textSecondary,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(matches, key = { idx, m -> "alt_${idx}_${m.item.vodKey}" }) { _, match ->
+                    Surface(
+                        onClick = {
+                            onSelectMatch(match)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = cineColors.cardElevated,
+                        border = BorderStroke(1.dp, cineColors.hairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = match.item.sourceName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = cineColors.accentPrimary
+                                    )
+                                    Surface(
+                                        color = cineColors.speedGreen.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${(match.similarity * 100).roundToInt()}% 匹配 · ${match.latencyMs}ms",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cineColors.speedGreen,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = match.item.title + if (match.item.remarks.isNotBlank()) " · ${match.item.remarks}" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cineColors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    onSelectMatch(match)
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary)
+                            ) {
+                                Text("切换")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -359,7 +713,7 @@ fun CarrierAndExternalPlayerSheet(
                 PlayerCarrierType.SYSTEM_NATIVE,
                 PlayerCarrierType.WEBVIEW_CARRIER
             )
-            itemsIndexed(builtInCarriers) { _, carrier ->
+            itemsIndexed(builtInCarriers, key = { idx, c -> "c_${idx}_${c.name}" }) { _, carrier ->
                 val selected = carrier == activeCarrier
                 Surface(
                     onClick = {
@@ -412,7 +766,7 @@ fun CarrierAndExternalPlayerSheet(
                 }
             }
 
-            itemsIndexed(externalPlayers) { _, app ->
+            itemsIndexed(externalPlayers, key = { idx, app -> "ext_${idx}_${app.packageName}" }) { _, app ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = cineColors.cardElevated,
@@ -483,7 +837,9 @@ fun EpisodeAndLineSheet(
     onDismiss: () -> Unit
 ) {
     val cineColors = LocalCineColors.current
-    var selectedLine by remember(currentLineIndex) { mutableIntStateOf(currentLineIndex.coerceIn(0, (playLines.size - 1).coerceAtLeast(0))) }
+    var selectedLine by remember(currentLineIndex, playLines.size) {
+        mutableIntStateOf(currentLineIndex.coerceIn(0, (playLines.size - 1).coerceAtLeast(0)))
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -501,11 +857,14 @@ fun EpisodeAndLineSheet(
 
             if (playLines.size > 1) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(playLines) { idx, line ->
+                    itemsIndexed(playLines, key = { idx, l -> "el_${idx}_${l.name}" }) { idx, line ->
                         FilterChip(
                             selected = idx == selectedLine,
                             onClick = { selectedLine = idx },
-                            label = { Text("${line.name} (${line.episodes.size})") },
+                            label = {
+                                val tag = if (line.isDirectStream) "直链" else "嗅探"
+                                Text("${line.name} [$tag·${line.episodes.size}]")
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = cineColors.accentPrimary,
                                 selectedLabelColor = Color.White

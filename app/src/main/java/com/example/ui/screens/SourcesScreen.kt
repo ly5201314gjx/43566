@@ -84,6 +84,8 @@ fun SourcesScreen(
     onDeleteSource: (VideoSourceEntity) -> Unit,
     onSpeedTestSingle: (VideoSourceEntity) -> Unit,
     onSpeedTestAll: () -> Unit,
+    onAutoFastestSource: () -> Unit,
+    onRestoreBuiltInSources: () -> Unit,
     onImportJson: (String, () -> Unit) -> Unit,
     onExportJson: ((String) -> Unit) -> Unit
 ) {
@@ -103,63 +105,100 @@ fun SourcesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 114.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Direct Elastic Liquid Glass Action Dock (no redundant header text)
+            // Direct Elastic Liquid Glass Action Dock
             item(key = "sources_actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LiquidGlassCapsule(
-                        onClick = {
-                            editingSource = null
-                            showAddSheet = true
-                        },
-                        shape = CircleShape,
-                        highlighted = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .testTag("add_source_button")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("添加片源", fontWeight = FontWeight.Bold, color = Color.White, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-
-                    LiquidGlassCapsule(
-                        onClick = if (!isSpeedTesting) onSpeedTestAll else null,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .height(46.dp)
-                            .testTag("speed_test_all_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                        LiquidGlassCapsule(
+                            onClick = {
+                                editingSource = null
+                                showAddSheet = true
+                            },
+                            shape = CircleShape,
+                            highlighted = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("add_source_button")
                         ) {
-                            if (isSpeedTesting) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = cineColors.accentPrimary)
-                            } else {
-                                Icon(Icons.Filled.Speed, contentDescription = null, tint = cineColors.accentSecondary, modifier = Modifier.size(18.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("添加片源", fontWeight = FontWeight.Bold, color = Color.White, style = MaterialTheme.typography.labelLarge)
                             }
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (isSpeedTesting) "测速中" else "测速",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = cineColors.textPrimary
-                            )
+                        }
+
+                        LiquidGlassCapsule(
+                            onClick = if (!isSpeedTesting) onAutoFastestSource else null,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .height(46.dp)
+                                .testTag("auto_fastest_source_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                if (isSpeedTesting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = cineColors.accentPrimary)
+                                } else {
+                                    Icon(Icons.Filled.Speed, contentDescription = null, tint = cineColors.accentPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isSpeedTesting) "测速中" else "优选最快",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = cineColors.textPrimary
+                                )
+                            }
+                        }
+
+                        LiquidGlassOrb(
+                            onClick = { showImportDialog = true },
+                            size = 46.dp,
+                            modifier = Modifier.testTag("batch_import_button")
+                        ) {
+                            Icon(Icons.Filled.Code, contentDescription = "导入导出", tint = cineColors.textPrimary, modifier = Modifier.size(19.dp))
                         }
                     }
 
-                    LiquidGlassOrb(
-                        onClick = { showImportDialog = true },
-                        size = 46.dp,
-                        modifier = Modifier.testTag("batch_import_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Filled.Code, contentDescription = "导入导出", tint = cineColors.textPrimary, modifier = Modifier.size(19.dp))
+                        LiquidGlassCapsule(
+                            onClick = if (!isSpeedTesting) onSpeedTestAll else null,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .testTag("speed_test_all_button")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.NetworkCheck, contentDescription = null, tint = cineColors.accentSecondary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("全站测速 (${sources.size})", style = MaterialTheme.typography.labelMedium, color = cineColors.textPrimary)
+                            }
+                        }
+
+                        LiquidGlassCapsule(
+                            onClick = onRestoreBuiltInSources,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .testTag("restore_builtin_sources_button")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = cineColors.speedGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("补全内置片源", style = MaterialTheme.typography.labelMedium, color = cineColors.textPrimary)
+                            }
+                        }
                     }
                 }
             }
@@ -199,8 +238,10 @@ fun SourcesScreen(
             },
             onRequestExport = { callback ->
                 onExportJson { json ->
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("CineGlass Sources", json))
+                    runCatching {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("CineGlass Sources", json))
+                    }
                     Toast.makeText(context, "已复制全部片源 JSON", Toast.LENGTH_SHORT).show()
                     callback(json)
                 }

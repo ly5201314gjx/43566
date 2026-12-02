@@ -10,37 +10,51 @@ import com.example.data.model.SourceFeedResult
 import com.example.data.model.VodDetail
 import com.example.data.model.VodItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.IOException
 import java.io.StringReader
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
+import java.util.Collections
 
 /**
  * Universal multi-protocol movie API adapter supporting:
- * 1. MacCMS v10 JSON VOD API (?ac=list / ?ac=detail / ?wd=... / ?t=... / ?ids=...)
+ * 1. MacCMS v10 JSON VOD API (?ac=list / ?ac=detail / ?ac=videolist / ?wd=... / ?t=... / ?ids=...)
  * 2. MacCMS XML VOD API (<rss><list><video>...</video></list></rss>)
  * 3. M3U / M3U8 Live & VOD Playlists (#EXTM3U / #EXTINF)
  * 4. Built-in Open Cinema HD streams
+ *
+ * Hardened against real-world free API quirks:
+ * - Tolerates UTF-8 BOM, PHP warnings/notices, and trailing noise around JSON/XML.
+ * - Parallelizes category fetching with short timeout so slow ac=list never blocks the feed.
+ * - Auto-negotiates ac=detail -> ac=videolist fallback when endpoints omit fields or fail.
+ * - Caches inline play lines from detail feed responses for instant detail opening & failover.
+ * - Parses $$$, $$, #, newline, 3-part $, escaped slashes, and protocol-relative URLs cleanly.
  */
 class MacCmsApiClient(
     private val okHttpClient: OkHttpClient = defaultClient()
 ) {
+    // LRU cache of parsed inline details from feed responses (key = "$sourceId:$vodId")
+    private val detailCache: MutableMap<String, VodDetail> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, VodDetail>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VodDetail>?): Boolean {
+                return size > 240
+            }
+        }
+    )
 
     companion object {
-        private const val DEFAULT_UA =
-            "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
-
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+        fun defaultClient(): OkHttpClient = StreamResolverEngine.createResilientClient(
+            connectTimeoutSec = 9L,
+            readTimeoutSec = 12L
+        )
 
         fun isValidSourceUrl(url: String): Boolean {
             val trimmed = url.trim()
@@ -63,8 +77,13 @@ class MacCmsApiClient(
             } else {
                 appendParams(source.apiUrl, mapOf("ac" to "list", "pg" to "1"))
             }
-            val body = executeGet(testUrl, source)
-            if (body.isNotBlank()) {
+            val body = executeGet(testUrl, source, allowRetry = false)
+            val validPayload = body.isNotBlank() && (
+                StreamResolverEngine.extractJsonObject(body) != null ||
+                    StreamResolverEngine.extractXmlPayload(body) != null ||
+                    body.contains("#EXTM3U", ignoreCase = true)
+                )
+            if (validPayload) {
                 (System.currentTimeMillis() - start).coerceAtLeast(1L)
             } else {
                 -2L
@@ -91,48 +110,90 @@ class MacCmsApiClient(
             return@withContext parseM3uPlaylist(raw, source, categoryId)
         }
 
-        // 1. Fetch categories from ac=list when on first page
-        val categories = mutableListOf(CategoryItem("all", "全部"))
-        try {
-            val listUrl = appendParams(source.apiUrl, mapOf("ac" to "list", "pg" to "1"))
-            val listBody = executeGet(listUrl, source)
-            if (listBody.trimStart().startsWith("{")) {
-                val root = JSONObject(listBody)
-                val classArr = root.optJSONArray("class")
-                if (classArr != null) {
-                    for (i in 0 until classArr.length()) {
-                        val obj = classArr.optJSONObject(i) ?: continue
-                        val cid = obj.opt("type_id")?.toString()?.trim().orEmpty()
-                        val cname = obj.optString("type_name").trim()
-                        if (cid.isNotBlank() && cname.isNotBlank()) {
-                            categories.add(CategoryItem(cid, cname))
-                        }
-                    }
+        coroutineScope {
+            // 1. Fetch categories concurrently on page 1 with a short timeout so slow endpoints never stall UI
+            val categoriesDeferred = if (page <= 1) {
+                async {
+                    withTimeoutOrNull(4000L) {
+                        fetchCategoriesSafely(source)
+                    }.orEmpty()
+                }
+            } else {
+                null
+            }
+
+            // 2. Fetch detailed items with ac=detail -> ac=videolist automatic negotiation
+            val baseParams = mutableMapOf(
+                "ac" to "detail",
+                "pg" to page.coerceAtLeast(1).toString()
+            )
+            if (!categoryId.isNullOrBlank() && categoryId != "all") {
+                baseParams["t"] = categoryId
+            }
+
+            val firstBody = runCatching {
+                executeGet(appendParams(source.apiUrl, baseParams), source)
+            }.getOrNull()
+
+            var parsed = firstBody?.let { tryParseFeedBody(it, source, emptyList()) }
+
+            // Fallback to ac=videolist if ac=detail failed or returned 0 items
+            if (parsed == null || parsed.items.isEmpty()) {
+                val fallbackParams = baseParams.toMutableMap().apply { put("ac", "videolist") }
+                val secondBody = runCatching {
+                    executeGet(appendParams(source.apiUrl, fallbackParams), source)
+                }.getOrNull()
+                val secondParsed = secondBody?.let { tryParseFeedBody(it, source, emptyList()) }
+                if (secondParsed != null && (parsed == null || secondParsed.items.isNotEmpty())) {
+                    parsed = secondParsed
                 }
             }
-        } catch (_: Exception) {
-            // Continue even if class list fails; detail feed can still succeed
-        }
 
-        // 2. Fetch detailed items (includes posters, remarks, play urls)
-        val params = mutableMapOf(
-            "ac" to "detail",
-            "pg" to page.coerceAtLeast(1).toString()
-        )
-        if (!categoryId.isNullOrBlank() && categoryId != "all") {
-            params["t"] = categoryId
-        }
-        val detailUrl = appendParams(source.apiUrl, params)
-        val body = executeGet(detailUrl, source)
-        val trimmed = body.trimStart()
+            val finalFeed = parsed ?: throw IllegalStateException("该影视源暂时无法解析或已失效，请切换其他片源")
+            val fetchedCats = categoriesDeferred?.await().orEmpty()
+            val mergedCats = buildList {
+                add(CategoryItem("all", "全部"))
+                addAll(fetchedCats)
+                addAll(finalFeed.categories)
+            }.distinctBy { it.id }
 
-        if (trimmed.startsWith("{")) {
-            parseMacCmsJsonFeed(trimmed, source, categories)
-        } else if (trimmed.startsWith("<")) {
-            parseMacCmsXmlFeed(trimmed, source, categories)
-        } else {
-            throw IllegalStateException("源返回了无法识别的数据格式")
+            finalFeed.copy(
+                categories = mergedCats,
+                items = finalFeed.items.distinctBy { it.vodKey }
+            )
         }
+    }
+
+    private fun fetchCategoriesSafely(source: VideoSourceEntity): List<CategoryItem> {
+        val listUrl = appendParams(source.apiUrl, mapOf("ac" to "list", "pg" to "1"))
+        val listBody = runCatching { executeGet(listUrl, source, allowRetry = false) }.getOrNull() ?: return emptyList()
+        val jsonPayload = StreamResolverEngine.extractJsonObject(listBody)
+        if (jsonPayload != null) {
+            return parseCategoriesFromJson(jsonPayload)
+        }
+        val xmlPayload = StreamResolverEngine.extractXmlPayload(listBody)
+        if (xmlPayload != null) {
+            return runCatching { parseMacCmsXmlFeed(xmlPayload, source, emptyList()).categories }
+                .getOrDefault(emptyList())
+        }
+        return emptyList()
+    }
+
+    private fun parseCategoriesFromJson(jsonText: String): List<CategoryItem> {
+        val categories = mutableListOf<CategoryItem>()
+        runCatching {
+            val root = JSONObject(jsonText)
+            val classArr = root.optJSONArray("class") ?: return@runCatching
+            for (i in 0 until classArr.length()) {
+                val obj = classArr.optJSONObject(i) ?: continue
+                val cid = obj.opt("type_id")?.toString()?.trim().orEmpty()
+                val cname = obj.optString("type_name").trim()
+                if (cid.isNotBlank() && cname.isNotBlank()) {
+                    categories.add(CategoryItem(cid, cname))
+                }
+            }
+        }
+        return categories
     }
 
     suspend fun searchSource(
@@ -155,17 +216,19 @@ class MacCmsApiClient(
         }
 
         val encoded = URLEncoder.encode(cleanKeyword, "UTF-8")
-        val url = appendParams(
-            source.apiUrl,
-            mapOf("ac" to "detail", "wd" to encoded, "pg" to page.toString())
-        )
-        val body = executeGet(url, source)
-        val trimmed = body.trimStart()
-        when {
-            trimmed.startsWith("{") -> parseMacCmsJsonFeed(trimmed, source, emptyList()).items
-            trimmed.startsWith("<") -> parseMacCmsXmlFeed(trimmed, source, emptyList()).items
-            else -> emptyList()
+        // Try ac=detail first (gives posters & caches play lines), fallback to ac=videolist, then ac=list
+        for (action in listOf("detail", "videolist")) {
+            val url = appendParams(
+                source.apiUrl,
+                mapOf("ac" to action, "wd" to encoded, "pg" to page.toString())
+            )
+            val body = runCatching { executeGet(url, source, allowRetry = false) }.getOrNull() ?: continue
+            val feed = tryParseFeedBody(body, source, emptyList())
+            if (feed != null && feed.items.isNotEmpty()) {
+                return@withContext feed.items.distinctBy { it.vodKey }
+            }
         }
+        emptyList()
     }
 
     suspend fun fetchDetail(
@@ -186,44 +249,123 @@ class MacCmsApiClient(
             return@withContext m3uDetail ?: throw IllegalStateException("未找到该频道")
         }
 
-        val url = appendParams(source.apiUrl, mapOf("ac" to "detail", "ids" to vodId))
-        val body = executeGet(url, source)
-        val trimmed = body.trimStart()
-        when {
-            trimmed.startsWith("{") -> parseMacCmsJsonDetail(trimmed, source)
-            trimmed.startsWith("<") -> parseMacCmsXmlDetail(trimmed, source)
-            else -> throw IllegalStateException("详情数据解析失败")
+        val cacheKey = "${source.id}:$vodId"
+        val cached = detailCache[cacheKey]
+
+        // Try ac=detail then ac=videolist
+        var lastError: Exception? = null
+        for (action in listOf("detail", "videolist")) {
+            try {
+                val url = appendParams(source.apiUrl, mapOf("ac" to action, "ids" to vodId))
+                val body = executeGet(url, source)
+                val detail = parseDetailPayload(body, source)
+                if (detail != null && (detail.playLines.isNotEmpty() || cached == null)) {
+                    detailCache[cacheKey] = detail
+                    return@withContext detail
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
         }
+
+        if (cached != null) {
+            return@withContext cached
+        }
+        throw lastError ?: IllegalStateException("影片详情解析失败，请尝试切换其他片源")
     }
 
-    private fun executeGet(url: String, source: VideoSourceEntity): String {
+    private fun tryParseFeedBody(
+        body: String,
+        source: VideoSourceEntity,
+        categories: List<CategoryItem>
+    ): SourceFeedResult? {
+        val json = StreamResolverEngine.extractJsonObject(body)
+        if (json != null) {
+            return runCatching { parseMacCmsJsonFeed(json, source, categories) }.getOrNull()
+        }
+        val xml = StreamResolverEngine.extractXmlPayload(body)
+        if (xml != null) {
+            return runCatching { parseMacCmsXmlFeed(xml, source, categories) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun parseDetailPayload(body: String, source: VideoSourceEntity): VodDetail? {
+        val json = StreamResolverEngine.extractJsonObject(body)
+        if (json != null) {
+            return runCatching { parseMacCmsJsonDetail(json, source) }.getOrNull()
+        }
+        val xml = StreamResolverEngine.extractXmlPayload(body)
+        if (xml != null) {
+            return runCatching { parseMacCmsXmlDetail(xml, source) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun executeGet(
+        url: String,
+        source: VideoSourceEntity,
+        allowRetry: Boolean = true
+    ): String {
+        val ua = source.customUserAgent.ifBlank { StreamResolverEngine.DEFAULT_UA }
         val builder = Request.Builder()
             .url(url)
-            .header("User-Agent", source.customUserAgent.ifBlank { DEFAULT_UA })
-            .header("Accept", "application/json, text/xml, */*")
+            .header("User-Agent", ua)
+            .header("Accept", "application/json, text/xml, application/xml, text/plain, */*")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
         if (source.customReferer.isNotBlank()) {
             builder.header("Referer", source.customReferer)
         }
-        okHttpClient.newCall(builder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code}")
+        val request = builder.build()
+
+        var attempt = 0
+        val maxAttempts = if (allowRetry) 2 else 1
+        var lastException: Exception? = null
+        while (attempt < maxAttempts) {
+            attempt++
+            try {
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code}")
+                    }
+                    return response.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                lastException = e
+                if (attempt >= maxAttempts) throw e
             }
-            return response.body?.string().orEmpty()
         }
+        throw lastException ?: IOException("网络请求失败")
     }
 
     private fun appendParams(baseUrl: String, params: Map<String, String>): String {
-        val separator = if (baseUrl.contains("?")) "&" else "?"
+        val trimmed = baseUrl.trim()
+        val separator = if (trimmed.contains("?")) "&" else "?"
         val query = params.entries.joinToString("&") { "${it.key}=${it.value}" }
-        return "$baseUrl$separator$query"
+        return "$trimmed$separator$query"
     }
 
-    private fun parseMacCmsJsonFeed(
+    internal fun parseMacCmsJsonFeed(
         jsonText: String,
         source: VideoSourceEntity,
         categories: List<CategoryItem>
     ): SourceFeedResult {
-        val root = JSONObject(jsonText)
+        val cleaned = StreamResolverEngine.extractJsonObject(jsonText)
+            ?: throw IllegalStateException("无效的 JSON 数据")
+        val root = JSONObject(cleaned)
+        val mergedCats = categories.toMutableList()
+        val classArr = root.optJSONArray("class")
+        if (classArr != null) {
+            for (i in 0 until classArr.length()) {
+                val obj = classArr.optJSONObject(i) ?: continue
+                val cid = obj.opt("type_id")?.toString()?.trim().orEmpty()
+                val cname = obj.optString("type_name").trim()
+                if (cid.isNotBlank() && cname.isNotBlank()) {
+                    mergedCats.add(CategoryItem(cid, cname))
+                }
+            }
+        }
+
         val list = root.optJSONArray("list") ?: JSONArray()
         val items = mutableListOf<VodItem>()
         for (i in 0 until list.length()) {
@@ -231,39 +373,73 @@ class MacCmsApiClient(
             val vodId = obj.opt("vod_id")?.toString()?.trim().orEmpty()
             val title = obj.optString("vod_name").trim()
             if (vodId.isBlank() || title.isBlank()) continue
+
+            val poster = sanitizeImageUrl(obj.optString("vod_pic"))
+            val typeName = obj.optString("type_name")
+            val remarks = obj.optString("vod_remarks")
+            val year = obj.opt("vod_year")?.toString()?.takeUnless { it == "0" || it == "null" }.orEmpty()
+            val area = obj.optString("vod_area")
+            val score = extractScore(obj)
+            val blurb = stripHtml(obj.optString("vod_blurb").ifBlank { obj.optString("vod_content") })
+
             items.add(
                 VodItem(
                     vodId = vodId,
                     sourceId = source.id,
                     sourceName = source.name,
                     title = title,
-                    posterUrl = sanitizeImageUrl(obj.optString("vod_pic")),
-                    typeName = obj.optString("type_name"),
-                    remarks = obj.optString("vod_remarks"),
-                    year = obj.opt("vod_year")?.toString().orEmpty(),
-                    area = obj.optString("vod_area"),
-                    score = obj.opt("vod_douban_score")?.toString()
-                        ?.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }
-                        ?: obj.opt("vod_score")?.toString()
-                            ?.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }
-                        ?: "",
-                    blurb = stripHtml(obj.optString("vod_blurb").ifBlank { obj.optString("vod_content") }),
+                    posterUrl = poster,
+                    typeName = typeName,
+                    remarks = remarks,
+                    year = year,
+                    area = area,
+                    score = score,
+                    blurb = blurb,
                     updateTime = obj.optString("vod_time")
                 )
             )
+
+            // Pre-cache inline detail whenever feed already includes vod_play_url
+            val playUrl = obj.optString("vod_play_url")
+            if (playUrl.isNotBlank()) {
+                val lines = parsePlayLines(obj.optString("vod_play_from"), playUrl)
+                if (lines.isNotEmpty()) {
+                    val detail = VodDetail(
+                        vodId = vodId,
+                        sourceId = source.id,
+                        sourceName = source.name,
+                        title = title,
+                        subTitle = obj.optString("vod_sub"),
+                        posterUrl = poster,
+                        typeName = typeName,
+                        remarks = remarks,
+                        year = year,
+                        area = area,
+                        language = obj.optString("vod_lang"),
+                        director = obj.optString("vod_director"),
+                        actor = obj.optString("vod_actor"),
+                        score = score,
+                        content = stripHtml(obj.optString("vod_content").ifBlank { obj.optString("vod_blurb") }),
+                        playLines = lines
+                    )
+                    detailCache[detail.vodKey] = detail
+                }
+            }
         }
-        val page = root.optInt("page", 1)
-        val pageCount = root.optInt("pagecount", 1)
+        val page = root.optInt("page", 1).coerceAtLeast(1)
+        val pageCount = root.optInt("pagecount", 1).coerceAtLeast(1)
         return SourceFeedResult(
-            categories = categories.distinctBy { it.id },
-            items = items,
+            categories = mergedCats.distinctBy { it.id },
+            items = items.distinctBy { it.vodKey },
             page = page,
             pageCount = pageCount
         )
     }
 
-    private fun parseMacCmsJsonDetail(jsonText: String, source: VideoSourceEntity): VodDetail {
-        val root = JSONObject(jsonText)
+    internal fun parseMacCmsJsonDetail(jsonText: String, source: VideoSourceEntity): VodDetail {
+        val cleaned = StreamResolverEngine.extractJsonObject(jsonText)
+            ?: throw IllegalStateException("详情 JSON 格式异常")
+        val root = JSONObject(cleaned)
         val list = root.optJSONArray("list") ?: throw IllegalStateException("影片详情为空")
         val obj = list.optJSONObject(0) ?: throw IllegalStateException("影片详情为空")
         val playFrom = obj.optString("vod_play_from")
@@ -273,35 +449,43 @@ class MacCmsApiClient(
             vodId = obj.opt("vod_id")?.toString().orEmpty(),
             sourceId = source.id,
             sourceName = source.name,
-            title = obj.optString("vod_name"),
+            title = obj.optString("vod_name").ifBlank { "未知影片" },
             subTitle = obj.optString("vod_sub"),
             posterUrl = sanitizeImageUrl(obj.optString("vod_pic")),
             typeName = obj.optString("type_name"),
             remarks = obj.optString("vod_remarks"),
-            year = obj.opt("vod_year")?.toString().orEmpty(),
+            year = obj.opt("vod_year")?.toString()?.takeUnless { it == "0" || it == "null" }.orEmpty(),
             area = obj.optString("vod_area"),
             language = obj.optString("vod_lang"),
             director = obj.optString("vod_director"),
             actor = obj.optString("vod_actor"),
-            score = obj.opt("vod_douban_score")?.toString()
-                ?.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }
-                ?: obj.opt("vod_score")?.toString().orEmpty(),
+            score = extractScore(obj),
             content = stripHtml(obj.optString("vod_content").ifBlank { obj.optString("vod_blurb") }),
             playLines = lines
         )
     }
 
-    private fun parseMacCmsXmlFeed(
+    private fun extractScore(obj: JSONObject): String {
+        val douban = obj.opt("vod_douban_score")?.toString()?.trim().orEmpty()
+        if (douban.isNotBlank() && douban != "0.0" && douban != "0" && douban != "null") return douban
+        val score = obj.opt("vod_score")?.toString()?.trim().orEmpty()
+        if (score.isNotBlank() && score != "0.0" && score != "0" && score != "null") return score
+        return ""
+    }
+
+    internal fun parseMacCmsXmlFeed(
         xmlText: String,
         source: VideoSourceEntity,
         baseCategories: List<CategoryItem>
     ): SourceFeedResult {
+        val cleaned = StreamResolverEngine.extractXmlPayload(xmlText)
+            ?: throw IllegalStateException("XML 格式异常")
         val categories = baseCategories.toMutableList()
         if (categories.isEmpty()) categories.add(CategoryItem("all", "全部"))
         val items = mutableListOf<VodItem>()
 
         val parser = Xml.newPullParser()
-        parser.setInput(StringReader(xmlText))
+        parser.setInput(StringReader(cleaned))
         var event = parser.eventType
         var currentTag = ""
         var vodId = ""
@@ -369,29 +553,32 @@ class MacCmsApiClient(
             }
             event = parser.next()
         }
-        return SourceFeedResult(categories = categories.distinctBy { it.id }, items = items)
+        return SourceFeedResult(
+            categories = categories.distinctBy { it.id },
+            items = items.distinctBy { it.vodKey }
+        )
     }
 
-    private fun parseMacCmsXmlDetail(xmlText: String, source: VideoSourceEntity): VodDetail {
+    internal fun parseMacCmsXmlDetail(xmlText: String, source: VideoSourceEntity): VodDetail {
+        val cleaned = StreamResolverEngine.extractXmlPayload(xmlText)
+            ?: throw IllegalStateException("XML 详情格式异常")
         val parser = Xml.newPullParser()
-        parser.setInput(StringReader(xmlText))
+        parser.setInput(StringReader(cleaned))
         var event = parser.eventType
         var currentTag = ""
         var vodId = ""; var title = ""; var pic = ""; var typeName = ""
         var remarks = ""; var year = ""; var area = ""; var lang = ""
         var director = ""; var actor = ""; var des = ""
-        val lines = mutableListOf<PlayLine>()
-        var currentFlag = "默认线路"
+        val rawLines = mutableListOf<Pair<String, String>>()
 
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     currentTag = parser.name
                     if (currentTag == "dd") {
-                        currentFlag = parser.getAttributeValue(null, "flag")?.ifBlank { "默认线路" } ?: "默认线路"
+                        val flag = parser.getAttributeValue(null, "flag")?.ifBlank { "默认线路" } ?: "默认线路"
                         val rawEps = runCatching { parser.nextText() }.getOrDefault("")
-                        val eps = parseEpisodeChunk(rawEps)
-                        if (eps.isNotEmpty()) lines.add(PlayLine(currentFlag, eps))
+                        if (rawEps.isNotBlank()) rawLines.add(flag to rawEps)
                     }
                 }
                 XmlPullParser.TEXT -> {
@@ -416,6 +603,11 @@ class MacCmsApiClient(
             }
             event = parser.next()
         }
+
+        val combinedFrom = rawLines.joinToString("$$$") { it.first }
+        val combinedUrl = rawLines.joinToString("$$$") { it.second }
+        val rankedLines = parsePlayLines(combinedFrom, combinedUrl)
+
         return VodDetail(
             vodId = vodId,
             sourceId = source.id,
@@ -430,7 +622,7 @@ class MacCmsApiClient(
             director = director,
             actor = actor,
             content = des,
-            playLines = lines
+            playLines = rankedLines
         )
     }
 
@@ -439,7 +631,7 @@ class MacCmsApiClient(
         source: VideoSourceEntity,
         categoryId: String?
     ): SourceFeedResult {
-        val lines = raw.lines()
+        val lines = raw.removePrefix("\uFEFF").lines()
         val items = mutableListOf<VodItem>()
         val groups = linkedSetOf<String>()
         var pendingName = ""
@@ -451,8 +643,8 @@ class MacCmsApiClient(
             val trimmed = line.trim()
             if (trimmed.startsWith("#EXTINF", ignoreCase = true)) {
                 pendingName = trimmed.substringAfterLast(",", "").trim()
-                pendingGroup = Regex("group-title=\"([^\"]+)\"").find(trimmed)?.groupValues?.get(1) ?: "频道"
-                pendingLogo = Regex("tvg-logo=\"([^\"]+)\"").find(trimmed)?.groupValues?.get(1) ?: ""
+                pendingGroup = Regex("""group-title="([^"]+)"""").find(trimmed)?.groupValues?.get(1) ?: "频道"
+                pendingLogo = Regex("""tvg-logo="([^"]+)"""").find(trimmed)?.groupValues?.get(1) ?: ""
                 groups.add(pendingGroup)
             } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
                 idx++
@@ -494,60 +686,90 @@ class MacCmsApiClient(
             playLines = listOf(
                 PlayLine(
                     name = "M3U 直连线路",
-                    episodes = listOf(PlayEpisode("立即播放", target.blurb))
+                    episodes = listOf(PlayEpisode("立即播放", target.blurb)),
+                    isDirectStream = true
                 )
             )
         )
     }
 
+    /**
+     * Resilient MacCMS multi-line parser & intelligent direct-stream ranking algorithm.
+     * Supports:
+     * - $$$ and $$ line separators
+     * - # and newline (\r\n / \n) episode separators
+     * - 1-part, 2-part (name$url), and 3-part (name$url$flag) segments
+     * - Escaped JSON slashes (https:\/\/) and protocol-relative URLs (//cdn.../index.m3u8)
+     * - Ranks direct .m3u8 / .mp4 / .mpd lines strictly ahead of HTML /share/ web-embed lines
+     */
     fun parsePlayLines(playFrom: String, playUrl: String): List<PlayLine> {
         if (playUrl.isBlank()) return emptyList()
-        val fromParts = playFrom.split("$$$").map { it.trim() }
-        val urlParts = playUrl.split("$$$")
+        val lineSeparator = if (playUrl.contains("$$$")) "$$$" else "$$"
+        val fromParts = playFrom.split(lineSeparator).map { it.trim() }
+        val urlParts = playUrl.split(lineSeparator)
         val result = mutableListOf<PlayLine>()
 
         for (i in urlParts.indices) {
-            val lineName = fromParts.getOrNull(i)?.ifBlank { "线路 ${i + 1}" } ?: "线路 ${i + 1}"
+            val rawName = fromParts.getOrNull(i)?.ifBlank { "线路 ${i + 1}" } ?: "线路 ${i + 1}"
             val episodes = parseEpisodeChunk(urlParts[i])
             if (episodes.isNotEmpty()) {
-                result.add(PlayLine(name = lineName, episodes = episodes))
+                val directCount = episodes.count { StreamResolverEngine.isDirectMediaUrl(it.url) }
+                val isDirect = directCount > 0 && directCount >= (episodes.size + 1) / 2
+                result.add(
+                    PlayLine(
+                        name = rawName,
+                        episodes = episodes,
+                        isDirectStream = isDirect
+                    )
+                )
             }
         }
-        // Prefer direct m3u8 / mp4 lines first
-        return result.sortedByDescending { line ->
-            val firstUrl = line.episodes.firstOrNull()?.url?.lowercase().orEmpty()
-            when {
-                firstUrl.contains(".m3u8") -> 3
-                firstUrl.contains(".mp4") -> 2
-                line.name.contains("m3u8", ignoreCase = true) -> 2
-                else -> 1
-            }
-        }
+
+        // Smart ranking: Direct M3U8 > Direct MP4/MKV/MPD > Other Direct > Web-Share pages (more episodes as tiebreaker)
+        return result.sortedWith(
+            compareByDescending<PlayLine> { line ->
+                val sampleUrl = line.episodes.firstOrNull()?.url?.lowercase().orEmpty()
+                when {
+                    sampleUrl.contains(".m3u8") -> 50
+                    sampleUrl.contains(".mp4") || sampleUrl.contains(".mpd") -> 40
+                    line.isDirectStream -> 30
+                    line.name.contains("m3u8", ignoreCase = true) -> 20
+                    else -> 10
+                }
+            }.thenByDescending { it.episodes.size }
+        )
     }
 
-    private fun parseEpisodeChunk(chunk: String): List<PlayEpisode> {
-        return chunk.split("#").mapNotNull { seg ->
+    internal fun parseEpisodeChunk(chunk: String): List<PlayEpisode> {
+        val seenUrls = HashSet<String>()
+        val rawSegments = chunk.split('#', '\n', '\r')
+        val parsed = mutableListOf<PlayEpisode>()
+
+        for (seg in rawSegments) {
             val clean = seg.trim()
-            if (clean.isBlank()) return@mapNotNull null
+            if (clean.isBlank()) continue
             val parts = clean.split("$")
-            val (name, url) = if (parts.size >= 2) {
-                parts[0].trim().ifBlank { "正片" } to parts[1].trim()
-            } else {
-                "正片" to parts[0].trim()
+            val (name, rawUrl) = when {
+                parts.size >= 2 -> {
+                    val candidateUrl = parts.drop(1)
+                        .map { StreamResolverEngine.normalizeMediaUrl(it) }
+                        .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+                        ?: StreamResolverEngine.normalizeMediaUrl(parts[1])
+                    parts[0].trim().ifBlank { "正片" } to candidateUrl
+                }
+                else -> "正片" to StreamResolverEngine.normalizeMediaUrl(parts[0])
             }
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                PlayEpisode(name = name, url = url)
-            } else {
-                null
+            if ((rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) && seenUrls.add(rawUrl)) {
+                parsed.add(PlayEpisode(name = name, url = rawUrl))
             }
         }
+        return parsed
     }
 
     private fun sanitizeImageUrl(url: String): String {
-        val trimmed = url.trim()
+        val trimmed = StreamResolverEngine.normalizeMediaUrl(url)
         return when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
-            trimmed.startsWith("//") -> "https:$trimmed"
             else -> ""
         }
     }
@@ -558,6 +780,8 @@ class MacCmsApiClient(
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

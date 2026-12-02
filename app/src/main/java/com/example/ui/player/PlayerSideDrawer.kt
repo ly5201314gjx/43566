@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AspectRatioMode
 import com.example.data.local.PlayerCarrierType
+import com.example.data.model.CrossSourceMatch
 import com.example.data.model.ExternalPlayerApp
 import com.example.data.model.PlayLine
 import com.example.ui.components.LiquidGlassCapsule
@@ -66,7 +68,8 @@ import kotlin.math.roundToInt
 enum class PlayerDrawerTab(val title: String) {
     EPISODES("选集"),
     SKIP_AB("片头尾"),
-    PRO_SETTINGS("画面"),
+    PRO_SETTINGS("音画"),
+    SOURCES("换源"),
     CARRIER("内核")
 }
 
@@ -91,6 +94,8 @@ fun FullscreenCinemaSideDrawer(
     abEndMs: Long?,
     speed: Float,
     aspectRatio: AspectRatioMode,
+    picturePreset: CinemaPicturePreset,
+    audioBoostPercent: Int,
     isMirrored: Boolean,
     loopSingle: Boolean,
     autoPlayNext: Boolean,
@@ -99,6 +104,9 @@ fun FullscreenCinemaSideDrawer(
     activeCarrier: PlayerCarrierType,
     externalPlayers: List<ExternalPlayerApp>,
     trackSummary: String,
+    tracksSnapshot: PlayerTracksSnapshot,
+    isSearchingAlternatives: Boolean,
+    crossSourceMatches: List<CrossSourceMatch>,
     onSelectLineEpisode: (Int, Int) -> Unit,
     onSaveSkip: (Int, Int, Boolean, Boolean) -> Unit,
     onSetAbStart: () -> Unit,
@@ -106,11 +114,19 @@ fun FullscreenCinemaSideDrawer(
     onClearAbLoop: () -> Unit,
     onSpeedChange: (Float) -> Unit,
     onAspectChange: (AspectRatioMode) -> Unit,
+    onPicturePresetChange: (CinemaPicturePreset) -> Unit,
+    onAudioBoostChange: (Int) -> Unit,
+    onSelectVideoTrack: (TrackOption) -> Unit,
+    onSelectAudioTrack: (TrackOption) -> Unit,
+    onSelectSubtitleTrack: (TrackOption) -> Unit,
+    onPickLocalSubtitle: () -> Unit,
     onMirrorToggle: (Boolean) -> Unit,
     onLoopToggle: (Boolean) -> Unit,
     onAutoNextToggle: (Boolean) -> Unit,
     onSleepTimerChange: (Int) -> Unit,
     onShowStatsToggle: (Boolean) -> Unit,
+    onSearchAlternatives: () -> Unit,
+    onSelectAlternativeSource: (CrossSourceMatch) -> Unit,
     onSelectCarrier: (PlayerCarrierType) -> Unit,
     onLaunchExternal: (ExternalPlayerApp?) -> Unit,
     onDownloadExternalApp: (ExternalPlayerApp) -> Unit,
@@ -118,12 +134,14 @@ fun FullscreenCinemaSideDrawer(
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var reverseOrder by remember { mutableStateOf(false) }
-    var selectedLine by remember(currentLineIndex) { mutableIntStateOf(currentLineIndex) }
+    var selectedLine by remember(currentLineIndex, playLines.size) {
+        mutableIntStateOf(currentLineIndex.coerceIn(0, (playLines.size - 1).coerceAtLeast(0)))
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.40f))
+            .background(Color.Black.copy(alpha = 0.42f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -135,7 +153,7 @@ fun FullscreenCinemaSideDrawer(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(350.dp)
+                .width(376.dp)
                 .clip(drawerShape)
                 .background(
                     Brush.verticalGradient(
@@ -158,22 +176,26 @@ fun FullscreenCinemaSideDrawer(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
-                // Clean tab bar + close glass orb (no redundant title text)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         PlayerDrawerTab.entries.forEach { tab ->
                             val selected = tab == activeTab
                             LiquidGlassCapsule(
-                                onClick = { activeTab = tab },
+                                onClick = {
+                                    activeTab = tab
+                                    if (tab == PlayerDrawerTab.SOURCES && crossSourceMatches.isEmpty() && !isSearchingAlternatives) {
+                                        onSearchAlternatives()
+                                    }
+                                },
                                 shape = CircleShape,
                                 darkGlassOverride = !selected,
                                 highlighted = selected,
@@ -221,11 +243,11 @@ fun FullscreenCinemaSideDrawer(
                         PlayerDrawerTab.EPISODES -> {
                             if (playLines.size > 1) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    itemsIndexed(playLines) { idx, line ->
+                                    itemsIndexed(playLines, key = { idx, l -> "dl_${idx}_${l.name}" }) { idx, line ->
                                         FilterChip(
                                             selected = idx == selectedLine,
                                             onClick = { selectedLine = idx },
-                                            label = { Text(line.name, color = Color.White) },
+                                            label = { Text("${line.name}${if (line.isDirectStream) "·直链" else "·嗅探"}", color = Color.White) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.White.copy(alpha = 0.08f),
                                                 selectedContainerColor = accentColor
@@ -380,6 +402,62 @@ fun FullscreenCinemaSideDrawer(
                                 }
                             }
 
+                            Text("电影色彩滤镜", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CinemaPicturePreset.entries.forEach { p ->
+                                    DrawerPill(p.label, picturePreset == p, Color(0xFF38BDF8)) { onPicturePresetChange(p) }
+                                }
+                            }
+
+                            if (tracksSnapshot.videoQualities.size > 1) {
+                                Text("画质轨道", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    tracksSnapshot.videoQualities.forEach { q ->
+                                        DrawerPill(q.label, q.isSelected, accentColor) { onSelectVideoTrack(q) }
+                                    }
+                                }
+                            }
+
+                            if (tracksSnapshot.audioTracks.size > 1) {
+                                Text("音轨", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    tracksSnapshot.audioTracks.forEach { a ->
+                                        DrawerPill(a.label, a.isSelected, Color(0xFF38BDF8)) { onSelectAudioTrack(a) }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("字幕轨道", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                                DrawerPill("导入本地字幕", false, accentColor) {
+                                    onPickLocalSubtitle()
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                tracksSnapshot.subtitleTracks.forEach { s ->
+                                    DrawerPill(s.label, s.isSelected, accentColor) { onSelectSubtitleTrack(s) }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("响度增强", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                                Text("${audioBoostPercent}%", style = MaterialTheme.typography.labelMedium, color = accentColor)
+                            }
+                            Slider(
+                                value = audioBoostPercent.toFloat(),
+                                onValueChange = { onAudioBoostChange((it / 10f).roundToInt() * 10) },
+                                valueRange = 100f..200f,
+                                colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
+                            )
+
                             Text("定时停止", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(0 to "关闭", 15 to "15分", 30 to "30分", 60 to "60分").forEach { (m, label) ->
@@ -405,6 +483,71 @@ fun FullscreenCinemaSideDrawer(
                                         color = Color(0xFF4ADE80),
                                         modifier = Modifier.padding(10.dp)
                                     )
+                                }
+                            }
+                        }
+
+                        PlayerDrawerTab.SOURCES -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("全网同片换源", style = MaterialTheme.typography.labelLarge, color = accentColor)
+                                DrawerPill("重新检索", false, accentColor, onSearchAlternatives)
+                            }
+                            if (isSearchingAlternatives) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 20.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(color = accentColor, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("并发检索备用高速源...", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                                }
+                            } else if (crossSourceMatches.isEmpty()) {
+                                Text(
+                                    text = "点击右上角「重新检索」，将在全站已启用片源中匹配同名高速节点，保留当前进度无缝切换。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.7f)
+                                )
+                            } else {
+                                crossSourceMatches.forEach { match ->
+                                    Surface(
+                                        onClick = {
+                                            onSelectAlternativeSource(match)
+                                            onDismiss()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color.White.copy(alpha = 0.08f),
+                                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.14f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(match.item.sourceName, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                                Text(
+                                                    "${match.item.title} · ${(match.similarity * 100).roundToInt()}% · ${match.latencyMs}ms",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF4ADE80),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            DrawerPill("切源", true, accentColor) {
+                                                onSelectAlternativeSource(match)
+                                                onDismiss()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

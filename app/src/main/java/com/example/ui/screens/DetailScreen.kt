@@ -23,8 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -34,19 +36,24 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SkipConfigEntity
 import com.example.data.local.UserPreferences
+import com.example.data.model.CrossSourceMatch
 import com.example.data.model.VodDetail
 import com.example.ui.components.CinemaPosterArtwork
 import com.example.ui.components.LiquidGlassCapsule
@@ -71,6 +79,7 @@ import com.example.ui.components.LiquidGlassOrb
 import com.example.ui.components.ThemeAtmosphereCanvas
 import com.example.ui.components.jellyPressPhysics
 import com.example.ui.components.tactilePressScale
+import com.example.ui.player.CrossSourceRescueSheet
 import com.example.ui.player.ExternalPlayerHelper
 import com.example.ui.player.SkipIntroOutroSheet
 import com.example.ui.player.formatDurationMs
@@ -79,16 +88,21 @@ import com.example.ui.theme.cardShape
 import com.example.ui.theme.tagShape
 import com.example.ui.viewmodel.DetailUiState
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
     detailState: DetailUiState,
     preferences: UserPreferences,
+    crossSourceMatches: List<CrossSourceMatch>,
+    isSearchingAlternatives: Boolean,
     onBack: () -> Unit,
     onPlayEpisode: (VodDetail, Int, Int, Long) -> Unit,
     onToggleFavorite: () -> Unit,
     onSaveSkipConfig: (SkipConfigEntity) -> Unit,
-    onDownloadEpisode: (VodDetail, Int, String, String) -> Unit
+    onDownloadEpisode: (VodDetail, Int, String, String) -> Unit,
+    onBatchDownload: (VodDetail, Int, List<Int>) -> Unit,
+    onSearchAlternatives: (title: String, excludeSourceId: Long) -> Unit,
+    onSelectAlternativeDetail: (CrossSourceMatch) -> Unit
 ) {
     val cineColors = LocalCineColors.current
     val context = LocalContext.current
@@ -99,6 +113,8 @@ fun DetailScreen(
     var reverseOrder by remember { mutableStateOf(false) }
     var synopsisExpanded by remember { mutableStateOf(false) }
     var showSkipSheet by remember { mutableStateOf(false) }
+    var showBatchDownloadSheet by remember { mutableStateOf(false) }
+    var showCrossSourceSheet by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -129,6 +145,7 @@ fun DetailScreen(
                 val detail = detailState.detail
                 val safeLineIdx = selectedLineIndex.coerceIn(0, (detail.playLines.size - 1).coerceAtLeast(0))
                 val activeLine = detail.playLines.getOrNull(safeLineIdx)
+                val activeEpisodes = activeLine?.episodes.orEmpty()
                 val historyEpIdx = detailState.watchHistory?.episodeIndex ?: 0
                 val resumePos = detailState.watchHistory?.positionMs ?: 0L
                 val effectiveIntro = detailState.skipConfig?.introSeconds ?: preferences.globalSkipIntroSec
@@ -179,7 +196,6 @@ fun DetailScreen(
                                     )
                             )
 
-                            // Floating Liquid Glass Back & Favorite Orbs
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -209,7 +225,6 @@ fun DetailScreen(
                                 }
                             }
 
-                            // Overlapping Poster + Title + Vector Meta Tags
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
@@ -279,19 +294,24 @@ fun DetailScreen(
                         }
                     }
 
-                    // Elastic Liquid Glass Play CTA + 4-Button Utility Bar
+                    // Elastic Liquid Glass Play CTA + 4-Button Utility Bar (Safe bounds!)
                     item(key = "action_deck") {
                         Column(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             LiquidGlassCapsule(
-                                onClick = if (detail.playLines.isNotEmpty()) {
+                                onClick = if (activeEpisodes.isNotEmpty()) {
                                     {
-                                        val epIdx = historyEpIdx.coerceIn(0, (activeLine?.episodes?.size ?: 1) - 1)
-                                        onPlayEpisode(detail, safeLineIdx, epIdx, resumePos)
+                                        val safeEpIdx = historyEpIdx.coerceIn(0, (activeEpisodes.size - 1).coerceAtLeast(0))
+                                        onPlayEpisode(detail, safeLineIdx, safeEpIdx, resumePos)
                                     }
-                                } else null,
+                                } else {
+                                    {
+                                        showCrossSourceSheet = true
+                                        onSearchAlternatives(detail.title, detail.sourceId)
+                                    }
+                                },
                                 shape = if (cineColors.isAnime) cineColors.tagShape(14.dp) else CircleShape,
                                 highlighted = true,
                                 modifier = Modifier
@@ -300,10 +320,19 @@ fun DetailScreen(
                                     .testTag("detail_play_button")
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    Icon(
+                                        imageVector = if (activeEpisodes.isNotEmpty()) Icons.Filled.PlayArrow else Icons.Filled.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (resumePos > 3000L) "继续播放 ${formatDurationMs(resumePos)}" else "播放",
+                                        text = when {
+                                            activeEpisodes.isEmpty() -> "当前源无片源 · 一键全网换源"
+                                            resumePos > 3000L -> "继续播放 ${formatDurationMs(resumePos)}"
+                                            else -> "立即播放"
+                                        },
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White
                                     )
@@ -315,6 +344,18 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DetailQuickTile(
+                                    icon = Icons.Filled.SwapHoriz,
+                                    title = "全网换源",
+                                    subtitle = "跨站检索",
+                                    onClick = {
+                                        showCrossSourceSheet = true
+                                        onSearchAlternatives(detail.title, detail.sourceId)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("detail_rescue_source_button")
+                                )
+                                DetailQuickTile(
                                     icon = Icons.Filled.FastForward,
                                     title = "片头尾",
                                     subtitle = "${effectiveIntro}s/${effectiveOutro}s",
@@ -325,11 +366,15 @@ fun DetailScreen(
                                 )
                                 DetailQuickTile(
                                     icon = Icons.Filled.Download,
-                                    title = "缓存",
+                                    title = if (activeEpisodes.size > 1) "批量缓存" else "缓存",
                                     subtitle = "离线",
                                     onClick = {
-                                        val ep = activeLine?.episodes?.firstOrNull()
-                                        if (ep != null) onDownloadEpisode(detail, 0, ep.name, ep.url)
+                                        if (activeEpisodes.size > 1) {
+                                            showBatchDownloadSheet = true
+                                        } else {
+                                            val ep = activeEpisodes.firstOrNull()
+                                            if (ep != null) onDownloadEpisode(detail, 0, ep.name, ep.url)
+                                        }
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -340,8 +385,8 @@ fun DetailScreen(
                                     title = "外部播",
                                     subtitle = "VLC/MX",
                                     onClick = {
-                                        val ep = activeLine?.episodes?.getOrNull(
-                                            historyEpIdx.coerceIn(0, (activeLine.episodes.size - 1).coerceAtLeast(0))
+                                        val ep = activeEpisodes.getOrNull(
+                                            historyEpIdx.coerceIn(0, (activeEpisodes.size - 1).coerceAtLeast(0))
                                         )
                                         if (ep != null) {
                                             ExternalPlayerHelper.launchInExternalPlayer(
@@ -356,14 +401,6 @@ fun DetailScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("detail_external_play_button")
-                                )
-                                DetailQuickTile(
-                                    icon = if (detailState.isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                    title = if (detailState.isFavorite) "已收藏" else "收藏",
-                                    subtitle = "片单",
-                                    accentOverride = if (detailState.isFavorite) cineColors.scoreAccent else null,
-                                    onClick = onToggleFavorite,
-                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -390,7 +427,7 @@ fun DetailScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "选集 (${activeLine?.episodes?.size ?: 0})",
+                                            text = "选集 (${activeEpisodes.size})",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = cineColors.textPrimary
                                         )
@@ -411,12 +448,15 @@ fun DetailScreen(
                                     }
 
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        itemsIndexed(detail.playLines) { idx, line ->
+                                        itemsIndexed(detail.playLines, key = { idx, l -> "dline_${idx}_${l.name}" }) { idx, line ->
                                             val isSelected = idx == safeLineIdx
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = { selectedLineIndex = idx },
-                                                label = { Text("${line.name} (${line.episodes.size})") },
+                                                label = {
+                                                    val tag = if (line.isDirectStream) "直链" else "嗅探"
+                                                    Text("${line.name} [$tag·${line.episodes.size}]")
+                                                },
                                                 shape = cineColors.tagShape(),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = cineColors.accentPrimary,
@@ -426,8 +466,7 @@ fun DetailScreen(
                                         }
                                     }
 
-                                    val eps = activeLine?.episodes.orEmpty()
-                                    val indexed = eps.mapIndexed { i, ep -> i to ep }.let { if (reverseOrder) it.reversed() else it }
+                                    val indexed = activeEpisodes.mapIndexed { i, ep -> i to ep }.let { if (reverseOrder) it.reversed() else it }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -514,6 +553,96 @@ fun DetailScreen(
                         },
                         onDismiss = { showSkipSheet = false }
                     )
+                }
+
+                if (showCrossSourceSheet) {
+                    CrossSourceRescueSheet(
+                        title = detail.title,
+                        isSearching = isSearchingAlternatives,
+                        matches = crossSourceMatches,
+                        onRetrySearch = { onSearchAlternatives(detail.title, detail.sourceId) },
+                        onSelectMatch = { match -> onSelectAlternativeDetail(match) },
+                        onDismiss = { showCrossSourceSheet = false }
+                    )
+                }
+
+                if (showBatchDownloadSheet && activeEpisodes.isNotEmpty()) {
+                    val selectedIndices = remember(safeLineIdx, activeEpisodes.size) { mutableStateListOf<Int>() }
+                    ModalBottomSheet(
+                        onDismissRequest = { showBatchDownloadSheet = false },
+                        containerColor = cineColors.cardSurface,
+                        contentColor = cineColors.textPrimary
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("批量离线缓存 (${selectedIndices.size}/${activeEpisodes.size})", style = MaterialTheme.typography.titleLarge)
+                                TextButton(onClick = {
+                                    if (selectedIndices.size == activeEpisodes.size) {
+                                        selectedIndices.clear()
+                                    } else {
+                                        selectedIndices.clear()
+                                        selectedIndices.addAll(activeEpisodes.indices)
+                                    }
+                                }) {
+                                    Text(if (selectedIndices.size == activeEpisodes.size) "取消全选" else "全选", color = cineColors.accentPrimary)
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    activeEpisodes.forEachIndexed { idx, ep ->
+                                        val picked = idx in selectedIndices
+                                        Surface(
+                                            onClick = {
+                                                if (picked) selectedIndices.remove(idx) else selectedIndices.add(idx)
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (picked) cineColors.accentPrimary else cineColors.cardElevated,
+                                            border = BorderStroke(1.dp, if (picked) cineColors.accentPrimary else cineColors.hairlineBorder)
+                                        ) {
+                                            Text(
+                                                text = ep.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (picked) Color.White else cineColors.textPrimary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    onBatchDownload(detail, safeLineIdx, selectedIndices.toList())
+                                    showBatchDownloadSheet = false
+                                },
+                                enabled = selectedIndices.isNotEmpty(),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text("开始缓存已选 ${selectedIndices.size} 集", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

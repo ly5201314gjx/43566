@@ -113,6 +113,8 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val activePlayerSession by viewModel.activePlayerSession.collectAsStateWithLifecycle()
     val isSpeedTesting by viewModel.isSpeedTesting.collectAsStateWithLifecycle()
+    val crossSourceMatches by viewModel.crossSourceMatches.collectAsStateWithLifecycle()
+    val isSearchingAlternatives by viewModel.isSearchingAlternatives.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainNavTab.HOME) }
@@ -187,6 +189,8 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                             currentTheme = preferences.themeStyle,
                             onSelectSource = { viewModel.selectActiveSource(it) },
                             onSelectCategory = { viewModel.selectCategory(it) },
+                            onUpdateFilter = { viewModel.updateFilterState(it) },
+                            onAutoFastestSource = { viewModel.autoSelectFastestSource() },
                             onRefresh = { viewModel.refreshHomeFeed() },
                             onSwitchToOpenBuiltIn = { viewModel.switchToOpenBuiltInSource() },
                             onOpenSearch = { currentTab = MainNavTab.EXPLORE },
@@ -197,10 +201,7 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                             },
                             onPlayDirectly = { item -> viewModel.playItemDirectly(item) },
                             onToggleFavorite = { item -> viewModel.toggleFavoriteForVodItem(item) },
-                            onResumeHistory = { hist ->
-                                viewModel.openVodDetail(hist.sourceId, hist.vodId)
-                                isDetailOpen = true
-                            },
+                            onResumeHistory = { hist -> viewModel.resumeWatchHistory(hist) },
                             onLoadMore = { viewModel.loadNextPage() }
                         )
 
@@ -232,6 +233,11 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                             onDeleteSource = { viewModel.deleteSource(it) },
                             onSpeedTestSingle = { viewModel.speedTestSingle(it) },
                             onSpeedTestAll = { viewModel.speedTestAll() },
+                            onAutoFastestSource = {
+                                viewModel.autoSelectFastestSource()
+                                currentTab = MainNavTab.HOME
+                            },
+                            onRestoreBuiltInSources = { viewModel.restoreBuiltInSources() },
                             onImportJson = { raw, onDone -> viewModel.importSourcesJson(raw, onDone) },
                             onExportJson = { cb -> viewModel.exportSourcesJson(cb) }
                         )
@@ -256,10 +262,7 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                                     showDebugStats = stats
                                 )
                             },
-                            onResumeHistory = { hist ->
-                                viewModel.openVodDetail(hist.sourceId, hist.vodId)
-                                isDetailOpen = true
-                            },
+                            onResumeHistory = { hist -> viewModel.resumeWatchHistory(hist) },
                             onClearHistory = { viewModel.clearWatchHistory() },
                             onOpenFavorite = { fav ->
                                 viewModel.openVodDetail(fav.sourceId, fav.vodId)
@@ -267,6 +270,7 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                             },
                             onRemoveFavorite = { viewModel.removeFavorite(it) },
                             onPlayLocalDownload = { viewModel.playLocalDownload(it) },
+                            onRetryDownload = { viewModel.retryDownload(it) },
                             onCancelDownload = { viewModel.cancelDownload(it) },
                             onDeleteDownload = { viewModel.deleteDownload(it) }
                         )
@@ -308,6 +312,8 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                 DetailScreen(
                     detailState = detailState,
                     preferences = preferences,
+                    crossSourceMatches = crossSourceMatches,
+                    isSearchingAlternatives = isSearchingAlternatives,
                     onBack = { isDetailOpen = false },
                     onPlayEpisode = { detail, lineIdx, epIdx, posMs ->
                         if (preferences.playerCarrier == PlayerCarrierType.EXTERNAL_APP) {
@@ -329,6 +335,15 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                     onSaveSkipConfig = { viewModel.saveSkipConfig(it) },
                     onDownloadEpisode = { detail, epIdx, epName, url ->
                         viewModel.enqueueDownload(detail, epIdx, epName, url)
+                    },
+                    onBatchDownload = { detail, lineIdx, indices ->
+                        viewModel.enqueueBatchDownloads(detail, lineIdx, indices)
+                    },
+                    onSearchAlternatives = { title, excludeId ->
+                        viewModel.searchAlternativeSources(title, excludeId)
+                    },
+                    onSelectAlternativeDetail = { match ->
+                        viewModel.openVodDetail(match.item.sourceId, match.item.vodId)
                     }
                 )
             }
@@ -353,13 +368,21 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                         session = session,
                         preferences = preferences,
                         savedSkipConfig = detailState.skipConfig?.takeIf { it.vodKey == session.vodDetail.vodKey },
+                        crossSourceMatches = crossSourceMatches,
+                        isSearchingAlternatives = isSearchingAlternatives,
                         onBack = { viewModel.closePlayer() },
                         onSaveProgress = { viewModel.saveWatchProgress(it) },
                         onSaveSkipConfig = { viewModel.saveSkipConfig(it) },
                         onDownloadEpisode = { epIdx, epName, url ->
                             viewModel.enqueueDownload(session.vodDetail, epIdx, epName, url)
                         },
-                        onCarrierSelected = { viewModel.setPlayerCarrier(it) }
+                        onCarrierSelected = { viewModel.setPlayerCarrier(it) },
+                        onSearchAlternatives = { title, excludeId ->
+                            viewModel.searchAlternativeSources(title, excludeId)
+                        },
+                        onSwitchToAlternativeSource = { match, epIdx, posMs ->
+                            viewModel.switchPlayerToAlternativeSource(match, epIdx, posMs)
+                        }
                     )
                 }
             }

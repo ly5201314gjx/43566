@@ -17,12 +17,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -34,11 +35,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,8 @@ import com.example.data.local.AppThemeStyle
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.VideoSourceEntity
 import com.example.data.local.WatchHistoryEntity
+import com.example.data.model.CatalogFilterState
+import com.example.data.model.CatalogSortOrder
 import com.example.data.model.VodItem
 import com.example.ui.components.ContinueWatchingCard
 import com.example.ui.components.HeroCoverflowCarousel
@@ -77,6 +82,8 @@ fun HomeScreen(
     currentTheme: AppThemeStyle,
     onSelectSource: (VideoSourceEntity) -> Unit,
     onSelectCategory: (String) -> Unit,
+    onUpdateFilter: (CatalogFilterState) -> Unit,
+    onAutoFastestSource: () -> Unit,
     onRefresh: () -> Unit,
     onSwitchToOpenBuiltIn: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -89,6 +96,8 @@ fun HomeScreen(
 ) {
     val cineColors = LocalCineColors.current
     var sourceDropdownExpanded by remember { mutableStateOf(false) }
+    var showFilterPanel by remember { mutableStateOf(false) }
+    val displayItems = homeState.displayItems
 
     Box(modifier = Modifier.fillMaxSize()) {
         ThemeAtmosphereCanvas()
@@ -99,7 +108,7 @@ fun HomeScreen(
                 .statusBarsPadding(),
             contentPadding = PaddingValues(bottom = 114.dp)
         ) {
-            // Pure Iconic Liquid Glass Top Bar (no redundant brand/header text)
+            // Pure Iconic Liquid Glass Top Bar
             item(key = "header") {
                 Row(
                     modifier = Modifier
@@ -149,6 +158,19 @@ fun HomeScreen(
                             onDismissRequest = { sourceDropdownExpanded = false },
                             containerColor = cineColors.cardSurface
                         ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Filled.Bolt, contentDescription = null, tint = cineColors.accentPrimary, modifier = Modifier.size(16.dp))
+                                        Text("自动优选最快可用源", color = cineColors.accentPrimary, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                onClick = {
+                                    sourceDropdownExpanded = false
+                                    onAutoFastestSource()
+                                }
+                            )
+                            HorizontalDivider(color = cineColors.hairlineBorder)
                             sources.filter { it.isEnabled }.forEach { src ->
                                 DropdownMenuItem(
                                     text = {
@@ -208,7 +230,7 @@ fun HomeScreen(
                 }
             }
 
-            // Category Pills
+            // Category Pills (index-safe keys prevent duplicate type_id crashes)
             if (homeState.categories.isNotEmpty()) {
                 item(key = "categories") {
                     LazyRow(
@@ -216,7 +238,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(bottom = 14.dp)
                     ) {
-                        itemsIndexed(homeState.categories, key = { _, it -> it.id }) { idx, cat ->
+                        itemsIndexed(homeState.categories, key = { idx, it -> "cat_${idx}_${it.id}" }) { idx, cat ->
                             val selected = cat.id == homeState.selectedCategoryId
                             val selectedBg = if (cineColors.isAnime) {
                                 cineColors.badgePalette[idx % cineColors.badgePalette.size]
@@ -249,7 +271,7 @@ fun HomeScreen(
                 }
             }
 
-            // Loading / Error States
+            // Loading / Error States with 1-Tap Fastest Source Recovery
             if (homeState.isLoading && homeState.items.isEmpty()) {
                 item(key = "loading") {
                     Box(
@@ -272,21 +294,26 @@ fun HomeScreen(
                             .padding(horizontal = 18.dp, vertical = 12.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(homeState.errorMessage, style = MaterialTheme.typography.bodyMedium, color = cineColors.textPrimary)
-                            Spacer(Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = onSwitchToOpenBuiltIn,
+                                    onClick = onAutoFastestSource,
                                     colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("切至开放4K直连") }
+                                ) {
+                                    Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("优选最快源")
+                                }
+                                OutlinedButton(onClick = onSwitchToOpenBuiltIn, shape = RoundedCornerShape(12.dp)) {
+                                    Text("开放4K")
+                                }
                                 OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
                                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("重试")
                                 }
                             }
                         }
@@ -317,7 +344,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(watchHistory.take(10), key = { it.vodKey }) { hist ->
+                        itemsIndexed(watchHistory.take(10), key = { idx, it -> "hist_${idx}_${it.vodKey}" }) { _, hist ->
                             ContinueWatchingCard(history = hist, onClick = { onResumeHistory(hist) })
                         }
                     }
@@ -340,7 +367,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        itemsIndexed(homeState.items.take(10), key = { _, it -> "rank_${it.vodKey}" }) { idx, vod ->
+                        itemsIndexed(homeState.items.take(10), key = { idx, it -> "rank_${idx}_${it.vodKey}" }) { idx, vod ->
                             RankedPosterVodCard(
                                 rank = idx + 1,
                                 item = vod,
@@ -350,31 +377,111 @@ fun HomeScreen(
                     }
                 }
 
-                // 3-Column Cinema Grid
+                // 3-Column Cinema Grid with Multi-Dimensional Filter & Sort Bar
                 item(key = "catalog_header") {
                     Spacer(Modifier.height(26.dp))
-                    SectionHeading(title = "全部片库")
-                    Spacer(Modifier.height(10.dp))
-                }
-
-                val rows = homeState.items.chunked(3)
-                items(rows.size, key = { "grid_row_$it" }) { rowIdx ->
-                    val rowItems = rows[rowIdx]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(11.dp)
+                            .padding(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        rowItems.forEach { vod ->
-                            PosterVodCard(
-                                item = vod,
-                                onClick = { onOpenDetail(vod) },
-                                modifier = Modifier.weight(1f)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!cineColors.isMinimal) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(4.dp)
+                                        .height(17.dp)
+                                        .background(cineColors.accentPrimary, RoundedCornerShape(2.dp))
+                                )
+                            }
+                            Text(
+                                text = "全部片库 (${displayItems.size})",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = cineColors.textPrimary
                             )
                         }
-                        repeat(3 - rowItems.size) {
-                            Spacer(Modifier.weight(1f))
+
+                        LiquidGlassCapsule(
+                            onClick = { showFilterPanel = !showFilterPanel },
+                            shape = CircleShape,
+                            highlighted = homeState.filterState.isFiltered || showFilterPanel,
+                            modifier = Modifier.testTag("home_filter_toggle")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.FilterList,
+                                    contentDescription = "筛选排序",
+                                    tint = if (homeState.filterState.isFiltered || showFilterPanel) Color.White else cineColors.textPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (homeState.filterState.isFiltered) "已筛选" else "筛选",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (homeState.filterState.isFiltered || showFilterPanel) Color.White else cineColors.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    if (showFilterPanel) {
+                        CatalogFilterBar(
+                            filter = homeState.filterState,
+                            years = homeState.availableYears,
+                            areas = homeState.availableAreas,
+                            onUpdate = onUpdateFilter
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (displayItems.isEmpty() && homeState.filterState.isFiltered) {
+                    item(key = "filter_empty") {
+                        Surface(
+                            shape = cineColors.cardShape(),
+                            color = cineColors.cardSurface,
+                            border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("当前筛选条件下暂无影片", color = cineColors.textSecondary)
+                                TextButton(onClick = { onUpdateFilter(CatalogFilterState()) }) {
+                                    Text("重置筛选", color = cineColors.accentPrimary)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val rows = displayItems.chunked(3)
+                    items(rows.size, key = { "grid_row_$it" }) { rowIdx ->
+                        val rowItems = rows[rowIdx]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            rowItems.forEach { vod ->
+                                PosterVodCard(
+                                    item = vod,
+                                    onClick = { onOpenDetail(vod) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -400,6 +507,78 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogFilterBar(
+    filter: CatalogFilterState,
+    years: List<String>,
+    areas: List<String>,
+    onUpdate: (CatalogFilterState) -> Unit
+) {
+    val cineColors = LocalCineColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(CatalogSortOrder.entries, key = { idx, s -> "sort_${idx}_${s.name}" }) { _, order ->
+                FilterChip(
+                    selected = filter.sortBy == order,
+                    onClick = { onUpdate(filter.copy(sortBy = order)) },
+                    label = { Text(order.label, style = MaterialTheme.typography.labelSmall) },
+                    shape = cineColors.tagShape(),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = cineColors.accentPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+        if (years.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(years, key = { idx, y -> "yr_${idx}_$y" }) { _, yr ->
+                    FilterChip(
+                        selected = filter.year == yr,
+                        onClick = { onUpdate(filter.copy(year = yr)) },
+                        label = { Text(if (yr == "全部") "全部年份" else yr, style = MaterialTheme.typography.labelSmall) },
+                        shape = cineColors.tagShape(),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cineColors.accentSecondary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+        }
+        if (areas.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(areas, key = { idx, a -> "ar_${idx}_$a" }) { _, area ->
+                    FilterChip(
+                        selected = filter.area == area,
+                        onClick = { onUpdate(filter.copy(area = area)) },
+                        label = { Text(if (area == "全部") "全部地区" else area, style = MaterialTheme.typography.labelSmall) },
+                        shape = cineColors.tagShape(),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cineColors.accentSecondary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
                 }
             }
         }

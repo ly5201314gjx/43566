@@ -239,24 +239,19 @@ fun LiquidGlassBottomBar(
                                 if (hovered != lastHapticTab) {
                                     lastHapticTab = hovered
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectTab(tabs[hovered])
                                 }
                                 targetIdx = hovered
                             }
                         }
 
-                        // Release -> elastic jelly spring settle!
+                        // Release -> commit tab once & elastic jelly spring settle!
+                        val finalIdx = if (!dragged) downIdx else targetIdx
                         isTouching = false
                         velocityStretch = 0f
-                        if (!dragged) {
-                            onSelectTab(tabs[downIdx])
-                            targetIdx = downIdx
-                        } else {
-                            onSelectTab(tabs[targetIdx])
-                        }
+                        onSelectTab(tabs[finalIdx])
                         scope.launch {
                             lensPosition.animateTo(
-                                targetValue = targetIdx.toFloat(),
+                                targetValue = finalIdx.toFloat(),
                                 animationSpec = spring(dampingRatio = 0.48f, stiffness = 360f)
                             )
                         }

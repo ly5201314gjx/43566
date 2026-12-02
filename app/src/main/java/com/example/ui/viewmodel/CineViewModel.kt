@@ -14,13 +14,19 @@ import com.example.data.local.UserPreferences
 import com.example.data.local.VideoSourceEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.ActivePlayerSession
+import com.example.data.model.CatalogFilterState
+import com.example.data.model.CatalogSortOrder
 import com.example.data.model.CategoryItem
+import com.example.data.model.CrossSourceMatch
 import com.example.data.model.PlayEpisode
 import com.example.data.model.PlayLine
 import com.example.data.model.VodDetail
 import com.example.data.model.VodItem
 import com.example.data.remote.OpenCinemaCatalog
 import com.example.data.repository.CineRepository
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,10 +41,36 @@ data class HomeUiState(
     val categories: List<CategoryItem> = emptyList(),
     val selectedCategoryId: String = "all",
     val items: List<VodItem> = emptyList(),
+    val filterState: CatalogFilterState = CatalogFilterState(),
     val currentPage: Int = 1,
     val pageCount: Int = 1,
     val errorMessage: String? = null
-)
+) {
+    val availableYears: List<String>
+        get() = listOf("全部") + items.mapNotNull { it.year.trim().takeIf { y -> y.length == 4 } }
+            .distinct()
+            .sortedDescending()
+            .take(8)
+
+    val availableAreas: List<String>
+        get() = listOf("全部") + items.mapNotNull { it.area.trim().takeIf { a -> a.isNotBlank() && a.length <= 8 } }
+            .distinct()
+            .take(8)
+
+    val displayItems: List<VodItem>
+        get() {
+            val filtered = items.filter { item ->
+                val yearOk = filterState.year == "全部" || item.year.contains(filterState.year)
+                val areaOk = filterState.area == "全部" || item.area.contains(filterState.area)
+                yearOk && areaOk
+            }
+            return when (filterState.sortBy) {
+                CatalogSortOrder.DEFAULT -> filtered
+                CatalogSortOrder.SCORE_DESC -> filtered.sortedByDescending { it.score.toFloatOrNull() ?: 0f }
+                CatalogSortOrder.YEAR_DESC -> filtered.sortedByDescending { it.year.toIntOrNull() ?: 0 }
+            }
+        }
+}
 
 data class SearchUiState(
     val query: String = "",
@@ -59,6 +91,14 @@ data class DetailUiState(
 class CineViewModel(
     private val repository: CineRepository
 ) : ViewModel() {
+
+    private val crashGuard = CoroutineExceptionHandler { _, throwable ->
+        _toastMessage.value = "操作已保护性拦截：${throwable.message ?: "请重试"}"
+    }
+
+    private fun safeLaunch(block: suspend CoroutineScope.() -> Unit): Job {
+        return viewModelScope.launch(crashGuard, block = block)
+    }
 
     val sources: StateFlow<List<VideoSourceEntity>> = repository.sourcesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -93,11 +133,20 @@ class CineViewModel(
     private val _isSpeedTesting = MutableStateFlow(false)
     val isSpeedTesting: StateFlow<Boolean> = _isSpeedTesting.asStateFlow()
 
+    private val _crossSourceMatches = MutableStateFlow<List<CrossSourceMatch>>(emptyList())
+    val crossSourceMatches: StateFlow<List<CrossSourceMatch>> = _crossSourceMatches.asStateFlow()
+
+    private val _isSearchingAlternatives = MutableStateFlow(false)
+    val isSearchingAlternatives: StateFlow<Boolean> = _isSearchingAlternatives.asStateFlow()
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+    private var feedLoadJob: Job? = null
+    private var altSearchJob: Job? = null
+
     init {
-        viewModelScope.launch {
+        safeLaunch {
             repository.ensureBuiltInSourcesSeeded()
             val all = repository.getAllSources()
             val defaultSrc = all.firstOrNull { it.isDefault } ?: all.firstOrNull()
@@ -111,15 +160,25 @@ class CineViewModel(
         _toastMessage.value = null
     }
 
+    fun updateFilterState(filter: CatalogFilterState) {
+        _homeState.update { it.copy(filterState = filter) }
+    }
+
+    fun resetFilterState() {
+        _homeState.update { it.copy(filterState = CatalogFilterState()) }
+    }
+
     fun selectActiveSource(source: VideoSourceEntity) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.setDefaultSource(source.id)
+            _homeState.update { it.copy(filterState = CatalogFilterState()) }
             loadSourceFeed(source.copy(isDefault = true), "all", 1)
         }
     }
 
     fun selectCategory(categoryId: String) {
         val src = _homeState.value.activeSource ?: return
+        _homeState.update { it.copy(filterState = CatalogFilterState()) }
         loadSourceFeed(src, categoryId, 1)
     }
 
@@ -141,7 +200,8 @@ class CineViewModel(
         page: Int,
         append: Boolean = false
     ) {
-        viewModelScope.launch {
+        feedLoadJob?.cancel()
+        feedLoadJob = safeLaunch {
             _homeState.update {
                 it.copy(
                     isLoading = true,
@@ -154,10 +214,19 @@ class CineViewModel(
             result.fold(
                 onSuccess = { feed ->
                     _homeState.update { prev ->
-                        val merged = if (append) (prev.items + feed.items).distinctBy { it.vodKey } else feed.items
+                        val merged = if (append) {
+                            (prev.items + feed.items).distinctBy { it.vodKey }
+                        } else {
+                            feed.items.distinctBy { it.vodKey }
+                        }
+                        val mergedCats = if (feed.categories.isNotEmpty()) {
+                            feed.categories.distinctBy { it.id }
+                        } else {
+                            prev.categories
+                        }
                         prev.copy(
                             isLoading = false,
-                            categories = if (feed.categories.isNotEmpty()) feed.categories else prev.categories,
+                            categories = mergedCats,
                             items = merged,
                             currentPage = feed.page,
                             pageCount = feed.pageCount,
@@ -169,7 +238,7 @@ class CineViewModel(
                     _homeState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "当前源「${source.name}」连接受限 (${err.message ?: "网络超时"})，可点击切换「开放4K直连影库」或测速更换可用片源"
+                            errorMessage = "当前源「${source.name}」连接受限 (${err.message ?: "网络超时"})，可点击「优选最快源」或切换「开放4K直连影库」"
                         )
                     }
                 }
@@ -178,12 +247,39 @@ class CineViewModel(
     }
 
     fun switchToOpenBuiltInSource() {
-        viewModelScope.launch {
+        safeLaunch {
             val openSrc = repository.getAllSources().firstOrNull {
                 it.sourceType == "OPEN_CURATED" || it.apiUrl == OpenCinemaCatalog.BUILTIN_URL
             }
             if (openSrc != null) {
                 selectActiveSource(openSrc)
+            }
+        }
+    }
+
+    fun autoSelectFastestSource() {
+        safeLaunch {
+            _isSpeedTesting.value = true
+            _toastMessage.value = "正在并发测速全站片源，自动优选最快节点..."
+            val best = repository.findFastestLiveSource(preferRemote = true)
+            _isSpeedTesting.value = false
+            if (best != null) {
+                selectActiveSource(best)
+                _toastMessage.value = "已自动切至最快源「${best.name}」(${best.latencyMs}ms)"
+            } else {
+                _toastMessage.value = "暂无可用远程源，已为您保留内置影库"
+                switchToOpenBuiltInSource()
+            }
+        }
+    }
+
+    fun restoreBuiltInSources() {
+        safeLaunch {
+            val added = repository.restoreMissingBuiltInSources()
+            _toastMessage.value = if (added > 0) {
+                "已补全 $added 个内置精选片源"
+            } else {
+                "内置片源库已是最新完整状态"
             }
         }
     }
@@ -196,30 +292,81 @@ class CineViewModel(
     fun executeAggregateSearch(keyword: String = _searchState.value.query) {
         val clean = keyword.trim()
         if (clean.isEmpty()) return
-        viewModelScope.launch {
+        safeLaunch {
             _searchState.update { it.copy(query = clean, isSearching = true, hasSearched = true) }
-            val results = repository.aggregateSearch(clean)
+            val results = repository.aggregateSearch(clean).distinctBy { it.vodKey }
             _searchState.update { it.copy(isSearching = false, results = results) }
         }
     }
 
     fun deleteSearchKeyword(query: String) {
-        viewModelScope.launch { repository.deleteSearchKeyword(query) }
+        safeLaunch { repository.deleteSearchKeyword(query) }
     }
 
     fun clearSearchHistory() {
-        viewModelScope.launch { repository.clearSearchHistory() }
+        safeLaunch { repository.clearSearchHistory() }
+    }
+
+    // Cross-Source Rescue ("全网同片换源")
+    fun searchAlternativeSources(title: String, excludeSourceId: Long) {
+        altSearchJob?.cancel()
+        altSearchJob = safeLaunch {
+            _isSearchingAlternatives.value = true
+            _crossSourceMatches.value = emptyList()
+            val matches = repository.findAlternativeSourcesForTitle(title, excludeSourceId)
+            _crossSourceMatches.value = matches
+            _isSearchingAlternatives.value = false
+        }
+    }
+
+    fun clearCrossSourceMatches() {
+        altSearchJob?.cancel()
+        _crossSourceMatches.value = emptyList()
+        _isSearchingAlternatives.value = false
+    }
+
+    fun switchPlayerToAlternativeSource(
+        match: CrossSourceMatch,
+        preserveEpisodeIndex: Int,
+        preservePositionMs: Long
+    ) {
+        safeLaunch {
+            _toastMessage.value = "正在切换至「${match.item.sourceName}」..."
+            val source = repository.getSourceById(match.item.sourceId) ?: return@safeLaunch
+            repository.fetchDetail(source, match.item.vodId).fold(
+                onSuccess = { detail ->
+                    val playableLines = detail.playLines.filter { it.episodes.isNotEmpty() }
+                    if (playableLines.isEmpty()) {
+                        _toastMessage.value = "「${match.item.sourceName}」暂无可播线路，请换另一个源"
+                        return@fold
+                    }
+                    val targetLine = playableLines.first()
+                    val clampedEp = preserveEpisodeIndex.coerceIn(0, targetLine.episodes.lastIndex)
+                    startPlayback(
+                        detail = detail.copy(playLines = playableLines),
+                        lineIndex = 0,
+                        episodeIndex = clampedEp,
+                        startPositionMs = preservePositionMs
+                    )
+                    _toastMessage.value = "已成功切换至「${source.name}」继续播放"
+                },
+                onFailure = {
+                    _toastMessage.value = "换源失败：${it.message ?: "请尝试其他片源"}"
+                }
+            )
+        }
     }
 
     // Detail Loading
     fun openVodDetail(sourceId: Long, vodId: String) {
-        viewModelScope.launch {
+        safeLaunch {
             _detailState.value = DetailUiState(isLoading = true)
+            clearCrossSourceMatches()
             val source = repository.getSourceById(sourceId)
                 ?: repository.getAllSources().firstOrNull()
             if (source == null) {
                 _detailState.value = DetailUiState(errorMessage = "未找到对应影视源")
-                return@launch
+                return@safeLaunch
             }
             val vodKey = "$sourceId:$vodId"
             val result = repository.fetchDetail(source, vodId)
@@ -249,7 +396,7 @@ class CineViewModel(
 
     fun toggleDetailFavorite() {
         val detail = _detailState.value.detail ?: return
-        viewModelScope.launch {
+        safeLaunch {
             val nowFav = repository.toggleFavorite(detail)
             _detailState.update { it.copy(isFavorite = nowFav) }
             _toastMessage.value = if (nowFav) "已加入本地收藏夹" else "已移出收藏夹"
@@ -257,8 +404,8 @@ class CineViewModel(
     }
 
     fun toggleFavoriteForVodItem(item: VodItem) {
-        viewModelScope.launch {
-            val source = repository.getSourceById(item.sourceId) ?: return@launch
+        safeLaunch {
+            val source = repository.getSourceById(item.sourceId) ?: return@safeLaunch
             val detail = repository.fetchDetail(source, item.vodId).getOrElse {
                 VodDetail(
                     vodId = item.vodId,
@@ -280,14 +427,14 @@ class CineViewModel(
     }
 
     fun saveSkipConfig(config: SkipConfigEntity) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.saveSkipConfig(config)
             _detailState.update { it.copy(skipConfig = config) }
             _toastMessage.value = "已保存本片片头(${config.introSeconds}s)/片尾(${config.outroSeconds}s)跳过配置"
         }
     }
 
-    // Launch Player
+    // Launch Player (Hardened with strict bounds clamping & source header lookup)
     fun startPlayback(
         detail: VodDetail,
         lineIndex: Int = 0,
@@ -295,34 +442,89 @@ class CineViewModel(
         startPositionMs: Long = 0L,
         localFileOverride: String? = null
     ) {
+        val nonEmptyLines = detail.playLines.filter { it.episodes.isNotEmpty() }
+        if (localFileOverride.isNullOrBlank() && nonEmptyLines.isEmpty()) {
+            _toastMessage.value = "当前影片暂无可播地址，可点击「全网换源」寻找其他片源"
+            return
+        }
+        val safeDetail = if (nonEmptyLines.isNotEmpty()) detail.copy(playLines = nonEmptyLines) else detail
+        val safeLineIdx = if (safeDetail.playLines.isNotEmpty()) {
+            lineIndex.coerceIn(0, safeDetail.playLines.lastIndex)
+        } else 0
+        val epList = safeDetail.playLines.getOrNull(safeLineIdx)?.episodes.orEmpty()
+        val safeEpIdx = if (epList.isNotEmpty()) {
+            episodeIndex.coerceIn(0, epList.lastIndex)
+        } else 0
+
+        val matchedSource = sources.value.firstOrNull { it.id == detail.sourceId }
         _activePlayerSession.value = ActivePlayerSession(
-            vodDetail = detail,
-            lineIndex = lineIndex,
-            episodeIndex = episodeIndex,
-            startPositionMs = startPositionMs,
-            localFileOverride = localFileOverride
+            vodDetail = safeDetail,
+            lineIndex = safeLineIdx,
+            episodeIndex = safeEpIdx,
+            startPositionMs = startPositionMs.coerceAtLeast(0L),
+            localFileOverride = localFileOverride,
+            customUserAgent = matchedSource?.customUserAgent.orEmpty(),
+            customReferer = matchedSource?.customReferer.orEmpty()
         )
     }
 
     fun playItemDirectly(item: VodItem) {
-        viewModelScope.launch {
-            val source = repository.getSourceById(item.sourceId) ?: return@launch
+        safeLaunch {
+            val source = repository.getSourceById(item.sourceId)
+            if (source == null) {
+                _toastMessage.value = "对应影视源已移除，请先换源"
+                return@safeLaunch
+            }
             val history = repository.getWatchProgress(item.vodKey)
             repository.fetchDetail(source, item.vodId).fold(
                 onSuccess = { detail ->
-                    if (detail.playLines.isNotEmpty()) {
+                    val playableLines = detail.playLines.filter { it.episodes.isNotEmpty() }
+                    if (playableLines.isNotEmpty()) {
+                        val safeLine = (history?.lineIndex ?: 0).coerceIn(0, playableLines.lastIndex)
+                        val eps = playableLines[safeLine].episodes
+                        val safeEp = (history?.episodeIndex ?: 0).coerceIn(0, eps.lastIndex)
                         startPlayback(
-                            detail = detail,
-                            lineIndex = (history?.lineIndex ?: 0).coerceIn(0, detail.playLines.lastIndex),
-                            episodeIndex = history?.episodeIndex ?: 0,
+                            detail = detail.copy(playLines = playableLines),
+                            lineIndex = safeLine,
+                            episodeIndex = safeEp,
                             startPositionMs = history?.positionMs ?: 0L
                         )
                     } else {
-                        _toastMessage.value = "该影片暂无可用播放线路"
+                        _toastMessage.value = "该影片暂无可用播放线路，建议进入详情页一键换源"
                     }
                 },
                 onFailure = {
                     _toastMessage.value = "无法获取播放地址：${it.message ?: "请检查网络"}"
+                }
+            )
+        }
+    }
+
+    fun resumeWatchHistory(entry: WatchHistoryEntity) {
+        safeLaunch {
+            val source = repository.getSourceById(entry.sourceId)
+            if (source == null) {
+                _toastMessage.value = "原片源已被删除，可搜索片名换源继续观看"
+                return@safeLaunch
+            }
+            repository.fetchDetail(source, entry.vodId).fold(
+                onSuccess = { detail ->
+                    val playableLines = detail.playLines.filter { it.episodes.isNotEmpty() }
+                    if (playableLines.isNotEmpty()) {
+                        val safeLine = entry.lineIndex.coerceIn(0, playableLines.lastIndex)
+                        val safeEp = entry.episodeIndex.coerceIn(0, playableLines[safeLine].episodes.lastIndex)
+                        startPlayback(
+                            detail = detail.copy(playLines = playableLines),
+                            lineIndex = safeLine,
+                            episodeIndex = safeEp,
+                            startPositionMs = entry.positionMs
+                        )
+                    } else {
+                        _toastMessage.value = "该影片线路暂不可用"
+                    }
+                },
+                onFailure = {
+                    _toastMessage.value = "续播加载失败：${it.message ?: "请检查网络"}"
                 }
             )
         }
@@ -374,28 +576,50 @@ class CineViewModel(
     }
 
     fun saveWatchProgress(entry: WatchHistoryEntity) {
-        viewModelScope.launch { repository.saveWatchProgress(entry) }
+        safeLaunch { repository.saveWatchProgress(entry) }
     }
 
     fun removeWatchHistory(vodKey: String) {
-        viewModelScope.launch { repository.removeWatchHistory(vodKey) }
+        safeLaunch { repository.removeWatchHistory(vodKey) }
     }
 
     fun clearWatchHistory() {
-        viewModelScope.launch {
+        safeLaunch {
             repository.clearWatchHistory()
             _toastMessage.value = "已清空本地观看历史"
         }
     }
 
     fun removeFavorite(vodKey: String) {
-        viewModelScope.launch { repository.removeFavorite(vodKey) }
+        safeLaunch { repository.removeFavorite(vodKey) }
     }
 
-    // Downloads
+    // Downloads (single, batch, retry)
     fun enqueueDownload(detail: VodDetail, episodeIndex: Int, episodeName: String, streamUrl: String) {
-        repository.enqueueDownload(detail, episodeIndex, episodeName, streamUrl)
-        _toastMessage.value = "已开始离线缓存「${detail.title} · $episodeName」"
+        safeLaunch {
+            repository.enqueueDownload(detail, episodeIndex, episodeName, streamUrl)
+            _toastMessage.value = "已开始离线缓存「${detail.title} · $episodeName」"
+        }
+    }
+
+    fun enqueueBatchDownloads(detail: VodDetail, lineIndex: Int, episodeIndices: List<Int>) {
+        val episodes = detail.playLines.getOrNull(lineIndex)?.episodes.orEmpty()
+        val validIndices = episodeIndices.filter { it in episodes.indices }.distinct()
+        if (validIndices.isEmpty()) return
+        safeLaunch {
+            validIndices.forEach { idx ->
+                val ep = episodes[idx]
+                repository.enqueueDownload(detail, idx, ep.name, ep.url)
+            }
+            _toastMessage.value = "已批量加入 ${validIndices.size} 集至离线缓存队列"
+        }
+    }
+
+    fun retryDownload(task: DownloadTaskEntity) {
+        safeLaunch {
+            repository.retryDownload(task)
+            _toastMessage.value = "正在重新缓存「${task.title} · ${task.episodeName}」"
+        }
     }
 
     fun cancelDownload(taskId: String) {
@@ -403,7 +627,7 @@ class CineViewModel(
     }
 
     fun deleteDownload(task: DownloadTaskEntity) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.deleteDownload(task)
             _toastMessage.value = "已删除本地缓存"
         }
@@ -411,7 +635,7 @@ class CineViewModel(
 
     // Source CRUD & Speed Test
     fun addOrUpdateSource(source: VideoSourceEntity, onSuccess: () -> Unit) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.addOrUpdateSource(source).fold(
                 onSuccess = {
                     _toastMessage.value = "影视源「${source.name}」已保存至本地"
@@ -425,25 +649,25 @@ class CineViewModel(
     }
 
     fun toggleSourceEnabled(source: VideoSourceEntity, enabled: Boolean) {
-        viewModelScope.launch { repository.toggleSourceEnabled(source, enabled) }
+        safeLaunch { repository.toggleSourceEnabled(source, enabled) }
     }
 
     fun deleteSource(source: VideoSourceEntity) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.deleteSource(source.id)
             _toastMessage.value = "已移除片源「${source.name}」"
         }
     }
 
     fun speedTestSingle(source: VideoSourceEntity) {
-        viewModelScope.launch {
+        safeLaunch {
             val ms = repository.speedTestSource(source)
             _toastMessage.value = if (ms >= 0) "${source.name} 延迟 ${ms}ms" else "${source.name} 连接超时"
         }
     }
 
     fun speedTestAll() {
-        viewModelScope.launch {
+        safeLaunch {
             _isSpeedTesting.value = true
             repository.speedTestAllSources()
             _isSpeedTesting.value = false
@@ -452,7 +676,7 @@ class CineViewModel(
     }
 
     fun importSourcesJson(raw: String, onDone: () -> Unit) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.importSourcesFromJson(raw).fold(
                 onSuccess = { count ->
                     _toastMessage.value = "成功导入 $count 个影视源至本地"
@@ -466,26 +690,26 @@ class CineViewModel(
     }
 
     fun exportSourcesJson(onResult: (String) -> Unit) {
-        viewModelScope.launch {
+        safeLaunch {
             onResult(repository.exportSourcesToJson())
         }
     }
 
     // Preferences
     fun setThemeStyle(style: AppThemeStyle) {
-        viewModelScope.launch { repository.setThemeStyle(style) }
+        safeLaunch { repository.setThemeStyle(style) }
     }
 
     fun setPlayerCarrier(carrier: PlayerCarrierType) {
-        viewModelScope.launch { repository.setPlayerCarrier(carrier) }
+        safeLaunch { repository.setPlayerCarrier(carrier) }
     }
 
     fun setPreferredExternalPackage(pkg: String) {
-        viewModelScope.launch { repository.setPreferredExternalPackage(pkg) }
+        safeLaunch { repository.setPreferredExternalPackage(pkg) }
     }
 
     fun setGlobalSkipConfig(intro: Int, outro: Int, autoIntro: Boolean, autoOutro: Boolean) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.setGlobalSkipConfig(intro, outro, autoIntro, autoOutro)
             _toastMessage.value = "全局片头片尾配置已更新"
         }
@@ -499,7 +723,7 @@ class CineViewModel(
         gesturesEnabled: Boolean? = null,
         showDebugStats: Boolean? = null
     ) {
-        viewModelScope.launch {
+        safeLaunch {
             repository.setPlaybackDefaults(
                 defaultSpeed, longPressSpeed, aspectRatio, autoPlayNext, gesturesEnabled, showDebugStats
             )

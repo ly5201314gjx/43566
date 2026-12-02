@@ -70,6 +70,7 @@ import com.example.ui.components.ThemeAtmosphereCanvas
 import com.example.ui.components.ThemePreviewOptionCard
 import com.example.ui.components.jellyPressPhysics
 import com.example.ui.player.ExternalPlayerHelper
+import com.example.ui.player.formatDurationMs
 import com.example.ui.theme.LocalCineColors
 import com.example.ui.theme.cardShape
 import com.example.ui.theme.tagShape
@@ -98,6 +99,7 @@ fun ProfileHubScreen(
     onOpenFavorite: (FavoriteEntity) -> Unit,
     onRemoveFavorite: (String) -> Unit,
     onPlayLocalDownload: (DownloadTaskEntity) -> Unit,
+    onRetryDownload: (DownloadTaskEntity) -> Unit,
     onCancelDownload: (String) -> Unit,
     onDeleteDownload: (DownloadTaskEntity) -> Unit
 ) {
@@ -397,6 +399,7 @@ fun ProfileHubScreen(
                             DownloadTaskCard(
                                 task = task,
                                 onPlay = { onPlayLocalDownload(task) },
+                                onRetry = { onRetryDownload(task) },
                                 onOpenExternal = {
                                     if (task.localFilePath.isNotBlank()) {
                                         ExternalPlayerHelper.launchInExternalPlayer(
@@ -479,6 +482,9 @@ fun ProfileHubScreen(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     watchHistory.forEach { hist ->
+                                        val progressFrac = if (hist.durationMs > 0L) {
+                                            (hist.positionMs.toFloat() / hist.durationMs.toFloat()).coerceIn(0f, 1f)
+                                        } else 0f
                                         Surface(
                                             onClick = { onResumeHistory(hist) },
                                             shape = cineColors.cardShape(12.dp),
@@ -486,20 +492,37 @@ fun ProfileHubScreen(
                                             border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Row(
+                                            Column(
                                                 modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(hist.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(
-                                                        text = "${hist.episodeName.ifBlank { "正片" }} · ${hist.sourceName}",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = cineColors.textSecondary
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(hist.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(
+                                                            text = "${hist.episodeName.ifBlank { "正片" }} · ${formatDurationMs(hist.positionMs)} / ${formatDurationMs(hist.durationMs)} · ${hist.sourceName}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = cineColors.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Icon(Icons.Filled.PlayArrow, contentDescription = "续播", tint = cineColors.accentPrimary)
+                                                }
+                                                if (progressFrac > 0.01f) {
+                                                    LinearProgressIndicator(
+                                                        progress = { progressFrac },
+                                                        color = cineColors.accentPrimary,
+                                                        trackColor = cineColors.hairlineBorder,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(3.dp)
                                                     )
                                                 }
-                                                Icon(Icons.Filled.PlayArrow, contentDescription = "续播", tint = cineColors.accentPrimary)
                                             }
                                         }
                                     }
@@ -517,6 +540,7 @@ fun ProfileHubScreen(
 private fun DownloadTaskCard(
     task: DownloadTaskEntity,
     onPlay: () -> Unit,
+    onRetry: () -> Unit,
     onOpenExternal: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit
@@ -526,7 +550,7 @@ private fun DownloadTaskCard(
     val statusText = when (task.status) {
         "DOWNLOADING" -> "${(task.progress * 100).toInt()}% · $sizeMb"
         "COMPLETED" -> "已完成 · $sizeMb"
-        "FAILED" -> "失败"
+        "FAILED" -> "失败" + if (task.errorMessage.isNotBlank()) " (${task.errorMessage})" else ""
         "CANCELLED" -> "已取消"
         else -> "排队中"
     }
@@ -545,7 +569,7 @@ private fun DownloadTaskCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(task.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${task.episodeName} · $statusText", style = MaterialTheme.typography.labelSmall, color = cineColors.textSecondary)
+                    Text("${task.episodeName} · $statusText", style = MaterialTheme.typography.labelSmall, color = cineColors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Filled.DeleteOutline, contentDescription = "删除缓存", tint = Color(0xFFEF4444))
@@ -560,6 +584,10 @@ private fun DownloadTaskCard(
                 )
                 OutlinedButton(onClick = onCancel, shape = CircleShape) {
                     Text("取消")
+                }
+            } else if (task.status == "FAILED" || task.status == "CANCELLED") {
+                OutlinedButton(onClick = onRetry, shape = CircleShape) {
+                    Text("重试缓存")
                 }
             } else if (task.status == "COMPLETED") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
