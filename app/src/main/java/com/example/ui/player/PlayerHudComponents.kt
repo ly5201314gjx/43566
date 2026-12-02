@@ -5,7 +5,6 @@ import android.os.BatteryManager
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,7 +28,6 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +50,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.LiquidGlassCapsule
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,13 +61,11 @@ enum class GestureHudType { BRIGHTNESS, VOLUME, SEEK, INFO }
 data class GestureHudState(
     val type: GestureHudType,
     val label: String,
-    val progress: Float? = null // 0f..1f for brightness/volume bar
+    val progress: Float? = null
 )
 
 /**
- * Precision Cinema Timeline Scrubber (Infuse / Apple TV style).
- * Renders buffered track, active accent progress, golden Intro/Outro skip markers,
- * A-B loop range highlight, and expands smoothly on drag with a live timestamp bubble.
+ * 120Hz Precision Cinema Timeline Scrubber with Intro/Outro markers & A-B loop range.
  */
 @Composable
 fun CinemaTimelineScrubber(
@@ -97,13 +93,13 @@ fun CinemaTimelineScrubber(
     val bufferedFraction = (bufferedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
     val trackHeight by animateDpAsState(
-        targetValue = if (isDragging) 7.dp else 3.5.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isDragging) 7.5.dp else 3.5.dp,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "scrubber_height"
     )
     val thumbRadius by animateDpAsState(
-        targetValue = if (isDragging) 8.5.dp else 5.5.dp,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isDragging) 9.dp else 5.5.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "scrubber_thumb"
     )
 
@@ -113,19 +109,19 @@ fun CinemaTimelineScrubber(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp),
+                    .padding(bottom = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.84f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f))
+                LiquidGlassCapsule(
+                    shape = CircleShape,
+                    cornerRadiusDp = 16.dp,
+                    darkGlassOverride = true
                 ) {
                     Text(
                         text = "${formatDurationMs(previewMs)}  /  ${formatDurationMs(durationMs)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -170,15 +166,13 @@ fun CinemaTimelineScrubber(
                 val cy = size.height / 2f
                 val corner = CornerRadius(trackPx / 2f, trackPx / 2f)
 
-                // Base unplayed track
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.22f),
+                    color = Color.White.copy(alpha = 0.20f),
                     topLeft = Offset(0f, cy - trackPx / 2f),
                     size = Size(size.width, trackPx),
                     cornerRadius = corner
                 )
 
-                // Buffered track
                 drawRoundRect(
                     color = Color.White.copy(alpha = 0.42f),
                     topLeft = Offset(0f, cy - trackPx / 2f),
@@ -186,19 +180,17 @@ fun CinemaTimelineScrubber(
                     cornerRadius = corner
                 )
 
-                // A-B Loop Range Highlight
                 if (abLoopStartMs != null && abLoopEndMs != null && abLoopEndMs > abLoopStartMs && durationMs > 0L) {
                     val startX = (abLoopStartMs.toFloat() / safeDuration) * size.width
                     val endX = (abLoopEndMs.toFloat() / safeDuration) * size.width
                     drawRoundRect(
-                        color = Color(0xFF00D4FF).copy(alpha = 0.72f),
+                        color = Color(0xFF00C2FF).copy(alpha = 0.78f),
                         topLeft = Offset(startX, cy - trackPx / 2f),
                         size = Size((endX - startX).coerceAtLeast(4f), trackPx),
                         cornerRadius = corner
                     )
                 }
 
-                // Active played progress
                 drawRoundRect(
                     color = accentColor,
                     topLeft = Offset(0f, cy - trackPx / 2f),
@@ -206,31 +198,28 @@ fun CinemaTimelineScrubber(
                     cornerRadius = corner
                 )
 
-                // Golden Intro marker on timeline
                 if (introSec > 0 && durationMs > introSec * 1000L) {
                     val introX = ((introSec * 1000f) / safeDuration) * size.width
                     drawCircle(
-                        color = Color(0xFFFFC837),
-                        radius = (trackPx * 0.72f).coerceAtLeast(3.dp.toPx()),
+                        color = Color(0xFFE2D3B8),
+                        radius = (trackPx * 0.74f).coerceAtLeast(3.dp.toPx()),
                         center = Offset(introX, cy)
                     )
                 }
 
-                // Cyan Outro marker on timeline
                 if (outroSec > 0 && durationMs > outroSec * 1000L) {
                     val outroX = ((durationMs - outroSec * 1000f) / safeDuration) * size.width
                     drawCircle(
                         color = Color(0xFF38BDF8),
-                        radius = (trackPx * 0.72f).coerceAtLeast(3.dp.toPx()),
+                        radius = (trackPx * 0.74f).coerceAtLeast(3.dp.toPx()),
                         center = Offset(outroX, cy)
                     )
                 }
 
-                // Glowing thumb indicator
                 val thumbX = (size.width * activeFraction).coerceIn(0f, size.width)
                 drawCircle(
-                    color = accentColor.copy(alpha = 0.34f),
-                    radius = thumbRadius.toPx() * 1.55f,
+                    color = accentColor.copy(alpha = 0.38f),
+                    radius = thumbRadius.toPx() * 1.6f,
                     center = Offset(thumbX, cy)
                 )
                 drawCircle(
@@ -244,7 +233,7 @@ fun CinemaTimelineScrubber(
 }
 
 /**
- * Refined iOS-style Brightness / Volume / Seek HUD Meter Capsule.
+ * Liquid Glass iOS-style Brightness / Volume / Seek HUD Meter Capsule.
  */
 @Composable
 fun GestureMeterOverlay(
@@ -252,14 +241,14 @@ fun GestureMeterOverlay(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = Color(0xD90E0E13),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.2f)),
+    LiquidGlassCapsule(
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusDp = 18.dp,
+        darkGlassOverride = true,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -267,7 +256,7 @@ fun GestureMeterOverlay(
                 GestureHudType.BRIGHTNESS -> Icon(
                     imageVector = Icons.Filled.BrightnessHigh,
                     contentDescription = "亮度",
-                    tint = Color(0xFFFFD166),
+                    tint = Color(0xFFE2D3B8),
                     modifier = Modifier.size(20.dp)
                 )
                 GestureHudType.VOLUME -> Icon(
@@ -294,7 +283,7 @@ fun GestureMeterOverlay(
                 if (hud.progress != null) {
                     Box(
                         modifier = Modifier
-                            .width(116.dp)
+                            .width(120.dp)
                             .height(5.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.22f))
@@ -306,7 +295,7 @@ fun GestureMeterOverlay(
                                 .clip(CircleShape)
                                 .background(
                                     when (hud.type) {
-                                        GestureHudType.BRIGHTNESS -> Color(0xFFFFD166)
+                                        GestureHudType.BRIGHTNESS -> Color(0xFFE2D3B8)
                                         GestureHudType.VOLUME -> Color(0xFF38BDF8)
                                         else -> accentColor
                                     }
@@ -320,7 +309,7 @@ fun GestureMeterOverlay(
 }
 
 /**
- * Top-center cinema ribbon while long-pressing for 2.0x / 3.0x speed boost.
+ * Liquid Glass Speed Boost Ribbon with crisp vector icons (zero text symbols).
  */
 @Composable
 fun LongPressSpeedRibbon(
@@ -328,10 +317,10 @@ fun LongPressSpeedRibbon(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = Color(0xDD101016),
+    LiquidGlassCapsule(
         shape = CircleShape,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.78f)),
+        cornerRadiusDp = 20.dp,
+        darkGlassOverride = true,
         modifier = modifier
     ) {
         Row(
@@ -339,9 +328,14 @@ fun LongPressSpeedRibbon(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Filled.FastForward, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+            Icon(
+                imageVector = Icons.Filled.FastForward,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
-                text = "››› ${speed}x 极速快进中",
+                text = "${speed}x 倍速中",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )
@@ -350,7 +344,7 @@ fun LongPressSpeedRibbon(
 }
 
 /**
- * Netflix-style manual Skip Intro floating action pill when inside the intro window.
+ * Elastic Liquid Glass Skip Intro Pill.
  */
 @Composable
 fun NetflixSkipIntroPill(
@@ -358,30 +352,30 @@ fun NetflixSkipIntroPill(
     onSkipNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    LiquidGlassCapsule(
         onClick = onSkipNow,
-        color = Color(0xE6FFFFFF),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color.White),
+        shape = CircleShape,
+        cornerRadiusDp = 22.dp,
+        highlighted = true,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = "跳过片头 (${formatDurationMs(introSec * 1000L)})",
+                text = "跳过片头 ${formatDurationMs(introSec * 1000L)}",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF0A0A0E)
+                color = Color.White
             )
-            Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color(0xFF0A0A0E), modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
     }
 }
 
 /**
- * Sleek Auto-Skip Outro countdown prompt with instant Next Episode or Cancel.
+ * Elastic Liquid Glass Outro Countdown Card.
  */
 @Composable
 fun OutroNextEpisodeCard(
@@ -392,20 +386,20 @@ fun OutroNextEpisodeCard(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = Color(0xE6101016),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+    LiquidGlassCapsule(
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusDp = 18.dp,
+        darkGlassOverride = true,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column {
                 Text(
-                    text = "${secondsLeft}s 后跳过片尾连播",
+                    text = "${secondsLeft}s 连播下一集",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.78f)
                 )
@@ -415,16 +409,16 @@ fun OutroNextEpisodeCard(
                     color = Color.White
                 )
             }
-            Surface(
+            LiquidGlassCapsule(
                 onClick = onNextNow,
-                color = accentColor,
-                shape = RoundedCornerShape(8.dp)
+                shape = CircleShape,
+                highlighted = true
             ) {
                 Text(
-                    text = "下一集",
+                    text = "立即切集",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
             TextButton(onClick = onCancel) {
@@ -435,7 +429,7 @@ fun OutroNextEpisodeCard(
 }
 
 /**
- * Fullscreen live Clock + Battery status pill (Infuse / Bilibili cinema standard).
+ * Fullscreen Live Clock + Battery Liquid Glass Pill.
  */
 @Composable
 fun FullscreenClockBatteryPill(modifier: Modifier = Modifier) {
@@ -453,14 +447,14 @@ fun FullscreenClockBatteryPill(modifier: Modifier = Modifier) {
         }
     }
 
-    Surface(
-        color = Color.Black.copy(alpha = 0.45f),
+    LiquidGlassCapsule(
         shape = CircleShape,
-        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)),
+        cornerRadiusDp = 14.dp,
+        darkGlassOverride = true,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {

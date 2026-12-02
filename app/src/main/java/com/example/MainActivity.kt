@@ -1,5 +1,6 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -8,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,12 +61,40 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        enableHighRefreshRate()
         val app = application as CineGlassApp
         setContent {
             val viewModel: CineViewModel = viewModel(
                 factory = CineViewModel.Factory(app.repository)
             )
             CineGlassRootApp(viewModel = viewModel)
+        }
+    }
+
+    /**
+     * Requests the highest native display refresh rate (90Hz / 120Hz / LTPO adaptive)
+     * matching the current physical resolution for ultra-fluid spring & Liquid Glass motion.
+     */
+    private fun enableHighRefreshRate() {
+        runCatching {
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val activeMode = currentDisplay.mode
+            val bestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == activeMode.physicalWidth &&
+                        it.physicalHeight == activeMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null && bestMode.modeId != activeMode.modeId) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
         }
     }
 }
@@ -94,16 +126,21 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
         }
     }
 
-    // Stacked depth push-overlap scale & dim on base tab layer when Detail/Player overlays
+    // Stacked depth push-overlap scale, corner morphing, & scrim on base layer
     val hasOverlay = isDetailOpen || activePlayerSession != null
     val baseLayerScale by animateFloatAsState(
-        targetValue = if (hasOverlay) 0.935f else 1f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (hasOverlay) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f),
         label = "base_layer_depth_scale"
     )
+    val baseLayerCorner by animateDpAsState(
+        targetValue = if (hasOverlay) 26.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        label = "base_layer_corner"
+    )
     val baseLayerScrim by animateFloatAsState(
-        targetValue = if (hasOverlay) 0.34f else 0f,
-        animationSpec = tween(220),
+        targetValue = if (hasOverlay) 0.36f else 0f,
+        animationSpec = tween(200),
         label = "base_layer_scrim"
     )
 
@@ -113,7 +150,7 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            // LAYER 1: Main 4-Tab Content + Exclusive Liquid Glass Bottom Bar
+            // LAYER 1: Main 4-Tab Content + Draggable Elastic Liquid Glass Bottom Bar
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -121,20 +158,21 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                         scaleX = baseLayerScale
                         scaleY = baseLayerScale
                     }
+                    .clip(RoundedCornerShape(baseLayerCorner))
             ) {
-                // Directional Push-Slide + Subtle Scale between the 4 main tabs
+                // 120Hz Directional Spring Push-Slide + Depth Scale between the 4 main tabs
                 AnimatedContent(
                     targetState = currentTab,
                     transitionSpec = {
                         val forward = targetState.ordinal >= initialState.ordinal
                         val enterSlide = slideInHorizontally(
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
                             initialOffsetX = { full -> if (forward) full / 4 else -full / 4 }
-                        ) + fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = tween(180))
+                        ) + fadeIn(tween(150)) + scaleIn(initialScale = 0.965f, animationSpec = tween(170))
                         val exitSlide = slideOutHorizontally(
-                            animationSpec = tween(160),
+                            animationSpec = tween(150),
                             targetOffsetX = { full -> if (forward) -full / 6 else full / 6 }
-                        ) + fadeOut(tween(140))
+                        ) + fadeOut(tween(120))
                         enterSlide togetherWith exitSlide
                     },
                     label = "directional_main_tab_transition",
@@ -235,7 +273,7 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                     }
                 }
 
-                // Exclusive Liquid Glass Floating Bottom Bar
+                // True Press-and-Drag Elastic Liquid Glass Bottom Bar
                 LiquidGlassBottomBar(
                     currentTab = currentTab,
                     onSelectTab = { currentTab = it },
@@ -252,20 +290,20 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                 }
             }
 
-            // LAYER 2: Stacked iOS Depth Push-Overlap Detail Screen (推出重叠滑入)
+            // LAYER 2: Stacked iOS Depth Push-Overlap Detail Screen
             AnimatedVisibility(
                 visible = isDetailOpen,
                 enter = slideInHorizontally(
                     initialOffsetX = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(tween(140)),
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 390f)
+                ) + fadeIn(tween(130)),
                 exit = slideOutHorizontally(
                     targetOffsetX = { it },
-                    animationSpec = tween(220)
-                ) + fadeOut(tween(180)),
+                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 420f)
+                ) + fadeOut(tween(160)),
                 modifier = Modifier
                     .fillMaxSize()
-                    .shadow(24.dp)
+                    .shadow(26.dp)
             ) {
                 DetailScreen(
                     detailState = detailState,
@@ -295,17 +333,17 @@ private fun CineGlassRootApp(viewModel: CineViewModel) {
                 )
             }
 
-            // LAYER 3: Cinema Depth Rise-Zoom Multi-Carrier Video Player Overlay
+            // LAYER 3: 120Hz Cinema Depth Rise-Zoom Multi-Carrier Video Player Overlay
             AnimatedVisibility(
                 visible = activePlayerSession != null,
                 enter = slideInVertically(
                     initialOffsetY = { it / 5 },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                ) + scaleIn(initialScale = 0.93f, animationSpec = tween(220)) + fadeIn(tween(180)),
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 380f)
+                ) + scaleIn(initialScale = 0.92f, animationSpec = tween(200)) + fadeIn(tween(160)),
                 exit = slideOutVertically(
                     targetOffsetY = { it / 4 },
-                    animationSpec = tween(200)
-                ) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)) + fadeOut(tween(160)),
+                    animationSpec = tween(190)
+                ) + scaleOut(targetScale = 0.93f, animationSpec = tween(170)) + fadeOut(tween(150)),
                 modifier = Modifier
                     .fillMaxSize()
                     .shadow(30.dp)

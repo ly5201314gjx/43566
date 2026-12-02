@@ -54,6 +54,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -69,6 +71,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -123,8 +126,13 @@ import com.example.data.local.UserPreferences
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.ActivePlayerSession
 import com.example.ui.components.CineSegmentedControl
+import com.example.ui.components.LiquidGlassCapsule
+import com.example.ui.components.LiquidGlassOrb
+import com.example.ui.components.jellyPressPhysics
 import com.example.ui.components.tactilePressScale
 import com.example.ui.theme.LocalCineColors
+import com.example.ui.theme.cardShape
+import com.example.ui.theme.tagShape
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.io.File
@@ -961,101 +969,78 @@ fun CinePlayerScreen(
                             }
                         }
 
-                        // LEFT FLOATING QUICK TOOLS (Fullscreen Lock + Mirror)
+                        // LEFT FLOATING LIQUID GLASS TOOLS (Lock + Mirror)
                         Column(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .padding(start = if (isFullscreen) 18.dp else 10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
+                            LiquidGlassOrb(
                                 onClick = { isScreenLocked = true },
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.45f),
-                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.2f)),
-                                modifier = Modifier.size(38.dp)
+                                size = 40.dp,
+                                darkGlassOverride = true
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.LockOpen, contentDescription = "锁屏", tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
+                                Icon(Icons.Filled.LockOpen, contentDescription = "锁屏", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                             if (isFullscreen) {
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = {
                                         isMirrored = !isMirrored
-                                        gestureHud = GestureHudState(GestureHudType.INFO, if (isMirrored) "已开启水平镜像翻转" else "已关闭镜像翻转")
+                                        gestureHud = GestureHudState(GestureHudType.INFO, if (isMirrored) "已开启水平镜像" else "已关闭水平镜像")
                                     },
-                                    shape = CircleShape,
-                                    color = if (isMirrored) cineColors.accentPrimary.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.45f),
-                                    border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.2f)),
-                                    modifier = Modifier.size(38.dp)
+                                    size = 40.dp,
+                                    darkGlassOverride = !isMirrored,
+                                    highlighted = isMirrored
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.Flip, contentDescription = "镜像翻转", tint = Color.White, modifier = Modifier.size(18.dp))
-                                    }
+                                    Icon(Icons.Filled.Flip, contentDescription = "镜像翻转", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
 
-                        // CENTER SUBTLE CINEMA TRANSPORT CLUSTER
+                        // CENTER ELASTIC LIQUID GLASS CINEMA TRANSPORT CLUSTER
                         if (exoPlayer != null) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
-                                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(26.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = {
                                         val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
                                         exoPlayer.seekTo(target)
                                         gestureHud = GestureHudState(GestureHudType.SEEK, "快退 10 秒")
                                     },
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.36f),
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .tactilePressScale(0.9f)
+                                    size = 46.dp,
+                                    darkGlassOverride = true
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.FastRewind, contentDescription = "快退10秒", tint = Color.White, modifier = Modifier.size(24.dp))
-                                    }
+                                    Icon(Icons.Filled.FastRewind, contentDescription = "快退10秒", tint = Color.White, modifier = Modifier.size(23.dp))
                                 }
 
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.56f),
-                                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.38f)),
-                                    modifier = Modifier
-                                        .size(60.dp)
-                                        .tactilePressScale(0.9f)
-                                        .testTag("player_play_pause_button")
+                                    size = 64.dp,
+                                    darkGlassOverride = true,
+                                    modifier = Modifier.testTag("player_play_pause_button")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                            contentDescription = if (isPlaying) "暂停" else "播放",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(34.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isPlaying) "暂停" else "播放",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(34.dp)
+                                    )
                                 }
 
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = {
                                         val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
                                         exoPlayer.seekTo(target)
                                         gestureHud = GestureHudState(GestureHudType.SEEK, "快进 10 秒")
                                     },
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.36f),
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .tactilePressScale(0.9f)
+                                    size = 46.dp,
+                                    darkGlassOverride = true
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.FastForward, contentDescription = "快进10秒", tint = Color.White, modifier = Modifier.size(24.dp))
-                                    }
+                                    Icon(Icons.Filled.FastForward, contentDescription = "快进10秒", tint = Color.White, modifier = Modifier.size(23.dp))
                                 }
                             }
                         }
@@ -1605,16 +1590,15 @@ private fun PortraitCinemaDeck(
             1 -> {
                 item(key = "codec_and_gestures") {
                     Surface(
-                        shape = RoundedCornerShape(cineColors.cardCornerRadius),
+                        shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("实时流媒体引擎诊断", style = MaterialTheme.typography.titleSmall, color = cineColors.textPrimary)
                             Surface(
                                 color = cineColors.cardElevated,
                                 shape = RoundedCornerShape(10.dp),
@@ -1627,12 +1611,18 @@ private fun PortraitCinemaDeck(
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
-                            Text("沉浸影院手势指南", style = MaterialTheme.typography.titleSmall, color = cineColors.textPrimary)
-                            Text(
-                                text = "• 左侧上下滑动：无极调节屏幕亮度\n• 右侧上下滑动：精细调节媒体音量\n• 左右滑动 / 拖动时间轴：实时预览定位进度\n• 双击左/中/右：快退10秒 / 暂停播放 / 快进10秒\n• 长按画面：临时触发 2.0x / 3.0x 极速快进\n• 横屏全屏：右侧平滑滑出专业控制抽屉面板",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cineColors.textSecondary
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                GestureInfoTile(Icons.Filled.BrightnessHigh, "左侧上下", "调节亮度")
+                                GestureInfoTile(Icons.AutoMirrored.Filled.VolumeUp, "右侧上下", "调节音量")
+                                GestureInfoTile(Icons.Filled.FastForward, "水平滑动", "精准进度")
+                                GestureInfoTile(Icons.Filled.TouchApp, "双击三区", "快退/暂停/快进")
+                                GestureInfoTile(Icons.Filled.Speed, "长按画面", "临时倍速")
+                                GestureInfoTile(Icons.Filled.Tune, "横屏全屏", "侧滑控制抽屉")
+                            }
                         }
                     }
                 }
@@ -1641,7 +1631,7 @@ private fun PortraitCinemaDeck(
             else -> {
                 item(key = "vod_dossier") {
                     Surface(
-                        shape = RoundedCornerShape(cineColors.cardCornerRadius),
+                        shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier.fillMaxWidth()
@@ -1671,6 +1661,32 @@ private fun PortraitCinemaDeck(
 }
 
 @Composable
+private fun GestureInfoTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    gesture: String,
+    action: String
+) {
+    val cineColors = LocalCineColors.current
+    Surface(
+        color = cineColors.cardElevated,
+        shape = cineColors.tagShape(10.dp),
+        border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = cineColors.accentPrimary, modifier = Modifier.size(16.dp))
+            Column {
+                Text(gesture, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = cineColors.textPrimary)
+                Text(action, style = MaterialTheme.typography.labelSmall, color = cineColors.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
 private fun HudActionPill(
     label: String,
     highlighted: Boolean,
@@ -1678,18 +1694,18 @@ private fun HudActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    LiquidGlassCapsule(
         onClick = onClick,
-        color = if (highlighted) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(0.75.dp, if (highlighted) accent else Color.White.copy(alpha = 0.22f)),
+        shape = CircleShape,
+        darkGlassOverride = !highlighted,
+        highlighted = highlighted,
         modifier = modifier
     ) {
         Text(
             text = label,
             color = Color.White,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
     }
 }
@@ -1704,16 +1720,16 @@ private fun PortraitProToolButton(
     val cineColors = LocalCineColors.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(cineColors.chipCornerRadius + 2.dp),
-        color = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.14f) else cineColors.cardSurface,
+        shape = cineColors.tagShape(cineColors.chipCornerRadius + 2.dp),
+        color = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.16f) else cineColors.cardSurface,
         border = BorderStroke(
             cineColors.borderWidth,
-            if (highlighted) cineColors.accentPrimary.copy(alpha = 0.5f) else cineColors.hairlineBorder
+            if (highlighted) cineColors.accentPrimary.copy(alpha = 0.6f) else cineColors.hairlineBorder
         ),
         modifier = Modifier
             .width(82.dp)
             .height(58.dp)
-            .tactilePressScale(0.94f)
+            .jellyPressPhysics(1.04f, 0.94f)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

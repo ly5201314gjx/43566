@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -35,18 +37,19 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.AppThemeStyle
 import com.example.ui.theme.AnimeCanvas
 import com.example.ui.theme.AnimeCard
-import com.example.ui.theme.AnimeMangoGold
-import com.example.ui.theme.AnimeSakuraRed
-import com.example.ui.theme.AnimeSkyBlue
+import com.example.ui.theme.AnimeSakura
+import com.example.ui.theme.AnimeSkyCyan
+import com.example.ui.theme.AnimeStarGold
 import com.example.ui.theme.LocalCineColors
+import com.example.ui.theme.MinimalBronze
 import com.example.ui.theme.MinimalCanvas
 import com.example.ui.theme.MinimalCard
-import com.example.ui.theme.MinimalObsidian
-import com.example.ui.theme.MinimalPrecisionBlue
+import com.example.ui.theme.MinimalSlateTeal
 import com.example.ui.theme.NetflixCanvas
 import com.example.ui.theme.NetflixCard
+import com.example.ui.theme.NetflixChampagne
 import com.example.ui.theme.NetflixCrimson
-import com.example.ui.theme.NetflixDolbyGold
+import com.example.ui.theme.cardShape
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,17 +75,11 @@ fun ThemeSwitcherBottomSheet(
                 Icon(Icons.Filled.Palette, contentDescription = null, tint = cineColors.accentPrimary)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "切换影院视觉主题",
+                    text = "视觉主题",
                     style = MaterialTheme.typography.titleLarge,
                     color = cineColors.textPrimary
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "三套独立色相、圆角几何与版面层次，底部栏始终保留液态玻璃胶囊",
-                style = MaterialTheme.typography.bodySmall,
-                color = cineColors.textSecondary
-            )
             Spacer(Modifier.height(16.dp))
 
             AppThemeStyle.entries.forEach { style ->
@@ -94,14 +91,14 @@ fun ThemeSwitcherBottomSheet(
                         onDismiss()
                     }
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 }
 
 /**
- * Rich visual Theme Option Card with an authentic miniature phone UI preview.
+ * Miniature architecture preview showing each theme's genuine visual geometry & palette.
  */
 @Composable
 fun ThemePreviewOptionCard(
@@ -111,15 +108,22 @@ fun ThemePreviewOptionCard(
     modifier: Modifier = Modifier
 ) {
     val cineColors = LocalCineColors.current
-    val (bg, card, accent1, accent2, tagLabel) = when (style) {
-        AppThemeStyle.NETFLIX_CINEMA -> Quintuple(NetflixCanvas, NetflixCard, NetflixCrimson, NetflixDolbyGold, "OLED 影院")
-        AppThemeStyle.ANIME_VIBRANT -> Quintuple(AnimeCanvas, AnimeCard, AnimeSakuraRed, AnimeSkyBlue, "高饱和漫感")
-        AppThemeStyle.ULTRA_MINIMAL -> Quintuple(MinimalCanvas, MinimalCard, MinimalObsidian, MinimalPrecisionBlue, "瑞士极简")
+    val (bg, card, accent1, accent2, accent3) = when (style) {
+        AppThemeStyle.NETFLIX_CINEMA -> Quintuple(NetflixCanvas, NetflixCard, NetflixCrimson, NetflixChampagne, NetflixCrimson)
+        AppThemeStyle.ANIME_VIBRANT -> Quintuple(AnimeCanvas, AnimeCard, AnimeSakura, AnimeSkyCyan, AnimeStarGold)
+        AppThemeStyle.ULTRA_MINIMAL -> Quintuple(MinimalCanvas, MinimalCard, MinimalSlateTeal, MinimalBronze, MinimalSlateTeal)
+    }
+
+    val isAnimeOption = style == AppThemeStyle.ANIME_VIBRANT
+    val miniCardShape = if (isAnimeOption) {
+        CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp, topEnd = 2.dp, bottomStart = 2.dp)
+    } else {
+        RoundedCornerShape(6.dp)
     }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = cineColors.cardShape(18.dp),
         color = cineColors.cardElevated,
         border = BorderStroke(
             width = if (isSelected) 2.dp else cineColors.borderWidth,
@@ -127,7 +131,7 @@ fun ThemePreviewOptionCard(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .tactilePressScale(0.97f)
+            .jellyPressPhysics(1.02f, 0.96f)
             .testTag("theme_option_${style.name.lowercase()}")
     ) {
         Row(
@@ -137,84 +141,86 @@ fun ThemePreviewOptionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Miniature live phone mockup preview
+            // Miniature live phone UI preview
             Box(
                 modifier = Modifier
-                    .width(56.dp)
-                    .height(78.dp)
+                    .width(58.dp)
+                    .height(80.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(bg)
-                    .border(1.dp, Color.Gray.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .border(1.dp, accent1.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                     .padding(5.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Mini hero banner
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(accent1.copy(alpha = 0.85f))
-                    )
-                    // Mini 2-column cards
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    // Mini hero banner (cut-corner + hard shadow for Anime)
+                    Box(modifier = Modifier.fillMaxWidth().height(30.dp)) {
+                        if (isAnimeOption) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 2.dp, y = 2.dp)
+                                    .clip(miniCardShape)
+                                    .background(Color(0xFF060814))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(miniCardShape)
+                                .background(accent1)
+                        )
+                    }
+                    // Mini dual cards
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(20.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(miniCardShape)
                                 .background(card)
-                                .border(0.6.dp, accent2.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                                .border(0.8.dp, accent2.copy(alpha = 0.7f), miniCardShape)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(20.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(if (style == AppThemeStyle.ANIME_VIBRANT) AnimeMangoGold.copy(alpha = 0.85f) else card)
+                                .clip(miniCardShape)
+                                .background(if (isAnimeOption) accent3 else card)
+                                .border(0.6.dp, accent1.copy(alpha = 0.4f), miniCardShape)
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    // Mini liquid glass bottom pill
+                    // Mini liquid glass pill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
                             .clip(CircleShape)
-                            .background(card.copy(alpha = 0.85f))
-                            .border(0.6.dp, accent1.copy(alpha = 0.6f), CircleShape)
+                            .background(card.copy(alpha = 0.9f))
+                            .border(0.8.dp, accent1.copy(alpha = 0.7f), CircleShape)
                     )
                 }
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = style.displayName,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = cineColors.textPrimary
-                    )
-                    Surface(
-                        color = accent1.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = tagLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = accent1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                Text(
+                    text = style.displayName,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = cineColors.textPrimary
+                )
+                Spacer(Modifier.height(6.dp))
+                // Pure color swatch dots instead of verbose text
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(bg, card, accent1, accent2, accent3).distinct().forEach { swatch ->
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .border(0.8.dp, cineColors.hairlineBorder, CircleShape)
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = style.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cineColors.textSecondary
-                )
             }
 
             if (isSelected) {

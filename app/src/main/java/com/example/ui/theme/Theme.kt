@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -11,19 +12,43 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.example.data.local.AppThemeStyle
 
 val LocalCineColors = staticCompositionLocalOf { NetflixExtendedColors }
 
+/**
+ * Returns theme-authentic silhouette shapes:
+ * - Anime mode uses signature Japanese diagonal chamfered cut-corners (斜切角)
+ * - Netflix uses crisp tailored cinema corners
+ * - Minimal uses soft organic Nordic gallery curves
+ */
+fun CineExtendedColors.cardShape(radius: Dp = cardCornerRadius): Shape {
+    return if (isAnime) {
+        CutCornerShape(topStart = radius * 0.7f, bottomEnd = radius * 0.7f, topEnd = 4.dp, bottomStart = 4.dp)
+    } else {
+        RoundedCornerShape(radius)
+    }
+}
+
+fun CineExtendedColors.tagShape(radius: Dp = chipCornerRadius): Shape {
+    return if (isAnime) {
+        CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp, topEnd = 2.dp, bottomStart = 2.dp)
+    } else {
+        RoundedCornerShape(radius)
+    }
+}
+
 private val NetflixColorScheme = darkColorScheme(
     primary = NetflixCrimson,
     onPrimary = Color.White,
-    secondary = NetflixDolbyGold,
-    onSecondary = Color(0xFF121215),
-    tertiary = Color(0xFFFF4D57),
+    secondary = NetflixChampagne,
+    onSecondary = Color(0xFF141210),
+    tertiary = NetflixCrimsonGlow,
     background = NetflixCanvas,
     onBackground = NetflixInkPrimary,
     surface = NetflixCard,
@@ -33,28 +58,28 @@ private val NetflixColorScheme = darkColorScheme(
     outline = NetflixDivider
 )
 
-private val AnimeColorScheme = lightColorScheme(
-    primary = AnimeSakuraRed,
+private val AnimeColorScheme = darkColorScheme(
+    primary = AnimeSakura,
     onPrimary = Color.White,
-    secondary = AnimeSkyBlue,
-    onSecondary = Color.White,
-    tertiary = AnimeMangoGold,
-    onTertiary = AnimeInkPrimary,
+    secondary = AnimeSkyCyan,
+    onSecondary = Color(0xFF0A1224),
+    tertiary = AnimeStarGold,
+    onTertiary = Color(0xFF161A2E),
     background = AnimeCanvas,
     onBackground = AnimeInkPrimary,
     surface = AnimeCard,
     onSurface = AnimeInkPrimary,
     surfaceVariant = AnimeCardElevated,
     onSurfaceVariant = AnimeInkSecondary,
-    outline = AnimeDivider
+    outline = AnimeBorder
 )
 
 private val MinimalColorScheme = lightColorScheme(
-    primary = MinimalObsidian,
+    primary = MinimalSlateTeal,
     onPrimary = Color.White,
-    secondary = MinimalPrecisionBlue,
+    secondary = MinimalBronze,
     onSecondary = Color.White,
-    tertiary = MinimalAmber,
+    tertiary = MinimalSage,
     onTertiary = Color.White,
     background = MinimalCanvas,
     onBackground = MinimalInkPrimary,

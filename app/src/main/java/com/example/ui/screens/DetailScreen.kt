@@ -33,9 +33,9 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -66,11 +66,17 @@ import com.example.data.local.SkipConfigEntity
 import com.example.data.local.UserPreferences
 import com.example.data.model.VodDetail
 import com.example.ui.components.CinemaPosterArtwork
+import com.example.ui.components.LiquidGlassCapsule
+import com.example.ui.components.LiquidGlassOrb
+import com.example.ui.components.ThemeAtmosphereCanvas
+import com.example.ui.components.jellyPressPhysics
 import com.example.ui.components.tactilePressScale
 import com.example.ui.player.ExternalPlayerHelper
 import com.example.ui.player.SkipIntroOutroSheet
 import com.example.ui.player.formatDurationMs
 import com.example.ui.theme.LocalCineColors
+import com.example.ui.theme.cardShape
+import com.example.ui.theme.tagShape
 import com.example.ui.viewmodel.DetailUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -96,11 +102,9 @@ fun DetailScreen(
 
     BackHandler(onBack = onBack)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        ThemeAtmosphereCanvas()
+
         when {
             detailState.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -129,13 +133,14 @@ fun DetailScreen(
                 val resumePos = detailState.watchHistory?.positionMs ?: 0L
                 val effectiveIntro = detailState.skipConfig?.introSeconds ?: preferences.globalSkipIntroSec
                 val effectiveOutro = detailState.skipConfig?.outroSeconds ?: preferences.globalSkipOutroSec
+                val posterShape = cineColors.cardShape(cineColors.posterCornerRadius)
 
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 52.dp)
                 ) {
-                    // Immersive Parallax Collapsing Backdrop + Overlapping Poster Dossier
+                    // Parallax Collapsing Backdrop + Overlapping Poster
                     item(key = "parallax_header") {
                         val scrollOffset = if (listState.firstVisibleItemIndex == 0) {
                             listState.firstVisibleItemScrollOffset.toFloat()
@@ -166,15 +171,15 @@ fun DetailScreen(
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
-                                            0.0f to Color.Black.copy(alpha = 0.5f),
-                                            0.46f to Color.Black.copy(alpha = 0.28f),
-                                            0.84f to MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
-                                            1.0f to MaterialTheme.colorScheme.background
+                                            0.0f to Color.Black.copy(alpha = 0.45f),
+                                            0.46f to Color.Black.copy(alpha = 0.22f),
+                                            0.84f to cineColors.canvas.copy(alpha = 0.90f),
+                                            1.0f to cineColors.canvas
                                         )
                                     )
                             )
 
-                            // Floating Top Back & Favorite buttons
+                            // Floating Liquid Glass Back & Favorite Orbs
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -182,41 +187,29 @@ fun DetailScreen(
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = onBack,
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.55f),
-                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .tactilePressScale(0.92f)
-                                        .testTag("detail_back_button")
+                                    size = 44.dp,
+                                    darkGlassOverride = true,
+                                    modifier = Modifier.testTag("detail_back_button")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
-                                    }
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
                                 }
-                                Surface(
+                                LiquidGlassOrb(
                                     onClick = onToggleFavorite,
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.55f),
-                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .tactilePressScale(0.92f)
-                                        .testTag("detail_favorite_button")
+                                    size = 44.dp,
+                                    darkGlassOverride = true,
+                                    modifier = Modifier.testTag("detail_favorite_button")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (detailState.isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                            contentDescription = "收藏",
-                                            tint = if (detailState.isFavorite) cineColors.scoreGold else Color.White
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = if (detailState.isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                        contentDescription = "收藏",
+                                        tint = if (detailState.isFavorite) cineColors.scoreAccent else Color.White
+                                    )
                                 }
                             }
 
-                            // Overlapping Poster + Title + Core Specs
+                            // Overlapping Poster + Title + Vector Meta Tags
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
@@ -233,15 +226,15 @@ fun DetailScreen(
                                     modifier = Modifier
                                         .width(96.dp)
                                         .height(136.dp)
-                                        .clip(RoundedCornerShape(cineColors.posterCornerRadius))
-                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(cineColors.posterCornerRadius))
+                                        .clip(posterShape)
+                                        .border(1.2.dp, Color.White.copy(alpha = 0.28f), posterShape)
                                 )
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     if (detail.remarks.isNotBlank()) {
                                         Surface(
                                             color = cineColors.accentPrimary,
-                                            shape = RoundedCornerShape(6.dp)
+                                            shape = cineColors.tagShape(6.dp)
                                         ) {
                                             Text(
                                                 text = detail.remarks,
@@ -275,7 +268,7 @@ fun DetailScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         if (detail.score.isNotBlank()) {
-                                            MetaTag("★ ${detail.score}", cineColors.scoreGold)
+                                            ScoreMetaTag(score = detail.score, accent = cineColors.scoreAccent)
                                         }
                                         if (detail.year.isNotBlank()) MetaTag(detail.year)
                                         if (detail.typeName.isNotBlank()) MetaTag(detail.typeName)
@@ -286,37 +279,37 @@ fun DetailScreen(
                         }
                     }
 
-                    // Tactile Primary Play CTA + 4-Button Utility Bar
+                    // Elastic Liquid Glass Play CTA + 4-Button Utility Bar
                     item(key = "action_deck") {
                         Column(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Button(
-                                onClick = {
-                                    if (detail.playLines.isNotEmpty()) {
+                            LiquidGlassCapsule(
+                                onClick = if (detail.playLines.isNotEmpty()) {
+                                    {
                                         val epIdx = historyEpIdx.coerceIn(0, (activeLine?.episodes?.size ?: 1) - 1)
                                         onPlayEpisode(detail, safeLineIdx, epIdx, resumePos)
                                     }
-                                },
-                                enabled = detail.playLines.isNotEmpty(),
-                                shape = RoundedCornerShape(cineColors.chipCornerRadius + 6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
+                                } else null,
+                                shape = if (cineColors.isAnime) cineColors.tagShape(14.dp) else CircleShape,
+                                highlighted = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp)
-                                    .tactilePressScale(0.96f)
                                     .testTag("detail_play_button")
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (resumePos > 3000L) "继续播放 · ${formatDurationMs(resumePos)}" else "立即沉浸播放",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (resumePos > 3000L) "继续播放 ${formatDurationMs(resumePos)}" else "播放",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
                             }
 
-                            // Crisp 4-Column Quick Action Dock
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -332,8 +325,8 @@ fun DetailScreen(
                                 )
                                 DetailQuickTile(
                                     icon = Icons.Filled.Download,
-                                    title = "离线缓存",
-                                    subtitle = "保存本机",
+                                    title = "缓存",
+                                    subtitle = "离线",
                                     onClick = {
                                         val ep = activeLine?.episodes?.firstOrNull()
                                         if (ep != null) onDownloadEpisode(detail, 0, ep.name, ep.url)
@@ -344,7 +337,7 @@ fun DetailScreen(
                                 )
                                 DetailQuickTile(
                                     icon = Icons.AutoMirrored.Filled.OpenInNew,
-                                    title = "外部APP",
+                                    title = "外部播",
                                     subtitle = "VLC/MX",
                                     onClick = {
                                         val ep = activeLine?.episodes?.getOrNull(
@@ -367,8 +360,8 @@ fun DetailScreen(
                                 DetailQuickTile(
                                     icon = if (detailState.isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                     title = if (detailState.isFavorite) "已收藏" else "收藏",
-                                    subtitle = "本地片单",
-                                    accentOverride = if (detailState.isFavorite) cineColors.scoreGold else null,
+                                    subtitle = "片单",
+                                    accentOverride = if (detailState.isFavorite) cineColors.scoreAccent else null,
                                     onClick = onToggleFavorite,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -376,11 +369,11 @@ fun DetailScreen(
                         }
                     }
 
-                    // Play Lines & Episodes Section with Reverse Sort
+                    // Play Lines & Episodes
                     if (detail.playLines.isNotEmpty()) {
                         item(key = "episodes_section") {
                             Surface(
-                                shape = RoundedCornerShape(cineColors.cardCornerRadius),
+                                shape = cineColors.cardShape(),
                                 color = cineColors.cardSurface,
                                 border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                                 modifier = Modifier
@@ -397,13 +390,13 @@ fun DetailScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "播放线路与选集 (${activeLine?.episodes?.size ?: 0})",
+                                            text = "选集 (${activeLine?.episodes?.size ?: 0})",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = cineColors.textPrimary
                                         )
                                         Surface(
                                             onClick = { reverseOrder = !reverseOrder },
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = cineColors.tagShape(8.dp),
                                             color = cineColors.cardElevated
                                         ) {
                                             Row(
@@ -424,6 +417,7 @@ fun DetailScreen(
                                                 selected = isSelected,
                                                 onClick = { selectedLineIndex = idx },
                                                 label = { Text("${line.name} (${line.episodes.size})") },
+                                                shape = cineColors.tagShape(),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = cineColors.accentPrimary,
                                                     selectedLabelColor = Color.White
@@ -442,7 +436,7 @@ fun DetailScreen(
                                             val isWatched = detailState.watchHistory?.episodeIndex == epIdx
                                             Surface(
                                                 onClick = { onPlayEpisode(detail, safeLineIdx, epIdx, 0L) },
-                                                shape = RoundedCornerShape(cineColors.chipCornerRadius),
+                                                shape = cineColors.tagShape(),
                                                 color = if (isWatched) cineColors.accentPrimary.copy(alpha = 0.16f) else cineColors.cardElevated,
                                                 border = BorderStroke(
                                                     cineColors.borderWidth,
@@ -470,10 +464,10 @@ fun DetailScreen(
                         }
                     }
 
-                    // Expandable Editorial Synopsis
+                    // Synopsis
                     item(key = "synopsis") {
                         Surface(
-                            shape = RoundedCornerShape(cineColors.cardCornerRadius),
+                            shape = cineColors.cardShape(),
                             color = cineColors.cardSurface,
                             border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                             modifier = Modifier
@@ -481,7 +475,6 @@ fun DetailScreen(
                                 .padding(horizontal = 18.dp, vertical = 10.dp)
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("剧情与演职员", style = MaterialTheme.typography.titleMedium, color = cineColors.textPrimary)
                                 if (detail.director.isNotBlank()) {
                                     Text("导演：${detail.director}", style = MaterialTheme.typography.bodySmall, color = cineColors.textSecondary)
                                 }
@@ -489,7 +482,7 @@ fun DetailScreen(
                                     Text("主演：${detail.actor}", style = MaterialTheme.typography.bodySmall, color = cineColors.textSecondary)
                                 }
                                 Text(
-                                    text = detail.content.ifBlank { "暂无剧情简介" },
+                                    text = detail.content.ifBlank { "暂无简介" },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = cineColors.textPrimary,
                                     maxLines = if (synopsisExpanded) 30 else 4,
@@ -500,7 +493,7 @@ fun DetailScreen(
                                         onClick = { synopsisExpanded = !synopsisExpanded },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text(if (synopsisExpanded) "收起简介" else "展开全文", color = cineColors.accentPrimary)
+                                        Text(if (synopsisExpanded) "收起" else "展开", color = cineColors.accentPrimary)
                                     }
                                 }
                             }
@@ -528,17 +521,40 @@ fun DetailScreen(
 }
 
 @Composable
-private fun MetaTag(text: String, accent: Color? = null) {
+private fun ScoreMetaTag(score: String, accent: Color) {
     val cineColors = LocalCineColors.current
     Surface(
         color = cineColors.cardSurface.copy(alpha = 0.88f),
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(0.6.dp, accent?.copy(alpha = 0.45f) ?: cineColors.hairlineBorder)
+        shape = cineColors.tagShape(6.dp),
+        border = BorderStroke(0.7.dp, accent.copy(alpha = 0.48f))
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Icon(Icons.Filled.Star, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = score,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetaTag(text: String) {
+    val cineColors = LocalCineColors.current
+    Surface(
+        color = cineColors.cardSurface.copy(alpha = 0.88f),
+        shape = cineColors.tagShape(6.dp),
+        border = BorderStroke(0.6.dp, cineColors.hairlineBorder)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = accent ?: cineColors.textSecondary,
+            color = cineColors.textSecondary,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
@@ -556,12 +572,12 @@ private fun DetailQuickTile(
     val cineColors = LocalCineColors.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(cineColors.cardCornerRadius - 2.dp),
+        shape = cineColors.cardShape(cineColors.cardCornerRadius - 2.dp),
         color = cineColors.cardSurface,
         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
         modifier = modifier
             .height(68.dp)
-            .tactilePressScale(0.94f)
+            .jellyPressPhysics(1.03f, 0.94f)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

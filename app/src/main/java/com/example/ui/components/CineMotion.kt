@@ -1,63 +1,113 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalCineColors
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Tactile native iOS/Android spring press compression on interactive cards & buttons.
+ * 120Hz GPU-accelerated Elastic Jelly Press Physics (液态果冻按压弹性形变).
+ * Pressing slightly squishes horizontally & compresses vertically, then rebounds elastically.
  */
-fun Modifier.tactilePressScale(pressedScale: Float = 0.96f): Modifier = composed {
+fun Modifier.jellyPressPhysics(
+    squashX: Float = 1.045f,
+    squashY: Float = 0.935f
+): Modifier = composed {
+    var pressed by remember { mutableStateOf(false) }
+    val scaleX by animateFloatAsState(
+        targetValue = if (pressed) squashX else 1f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        label = "jelly_scale_x"
+    )
+    val scaleY by animateFloatAsState(
+        targetValue = if (pressed) squashY else 1f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        label = "jelly_scale_y"
+    )
+    this
+        .graphicsLayer {
+            this.scaleX = scaleX
+            this.scaleY = scaleY
+        }
+        .pointerInput(Unit) {
+            while (true) {
+                awaitPointerEventScope {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            }
+        }
+}
+
+/**
+ * Tactile spring compression for posters & cards (zero layout pass, pure GPU transform).
+ */
+fun Modifier.tactilePressScale(pressedScale: Float = 0.955f): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = Spring.StiffnessHigh
-        ),
-        label = "tactile_press_scale"
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 620f),
+        label = "tactile_scale"
     )
     this
         .graphicsLayer {
@@ -77,39 +127,113 @@ fun Modifier.tactilePressScale(pressedScale: Float = 0.96f): Modifier = composed
 }
 
 /**
- * Crisp micro-staggered entrance reveal (under 280ms) for lists & cards.
+ * Reusable Elastic Liquid Glass Capsule / Pill Surface usable across headers, player HUD, & controls.
  */
 @Composable
-fun StaggeredReveal(
-    index: Int,
+fun LiquidGlassCapsule(
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    shape: Shape = CircleShape,
+    cornerRadiusDp: Dp = 24.dp,
+    darkGlassOverride: Boolean = false,
+    highlighted: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
 ) {
-    val alphaAnim = remember { Animatable(0f) }
-    val offsetYAnim = remember { Animatable(22f) }
-
-    LaunchedEffect(Unit) {
-        delay((index.coerceAtMost(8) * 28L))
-        alphaAnim.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+    val cineColors = LocalCineColors.current
+    val fillTop = when {
+        highlighted -> cineColors.accentPrimary.copy(alpha = 0.78f)
+        darkGlassOverride -> Color(0xBD181822)
+        else -> cineColors.glassFillTop
     }
-    LaunchedEffect(Unit) {
-        delay((index.coerceAtMost(8) * 28L))
-        offsetYAnim.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+    val fillBottom = when {
+        highlighted -> cineColors.accentPrimary.copy(alpha = 0.52f)
+        darkGlassOverride -> Color(0x9E0B0B10)
+        else -> cineColors.glassFillBottom
+    }
+    val rimStart = when {
+        highlighted -> Color.White.copy(alpha = 0.72f)
+        darkGlassOverride -> Color.White.copy(alpha = 0.42f)
+        else -> cineColors.glassSpecularRimStart
+    }
+    val rimEnd = when {
+        highlighted -> cineColors.accentPrimary
+        darkGlassOverride -> Color.White.copy(alpha = 0.14f)
+        else -> cineColors.glassSpecularRimEnd
+    }
+
+    val interactiveMod = if (onClick != null) {
+        Modifier
+            .jellyPressPhysics()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    } else {
+        Modifier
     }
 
     Box(
-        modifier = modifier.graphicsLayer {
-            alpha = alphaAnim.value
-            translationY = offsetYAnim.value
-        }
-    ) {
-        content()
-    }
+        modifier = modifier
+            .then(interactiveMod)
+            .shadow(
+                elevation = if (darkGlassOverride || cineColors.isDark) 12.dp else 8.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.25f)
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
+            .drawBehind {
+                // Optical curved top specular caustic sheen
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (darkGlassOverride || cineColors.isDark) 0.20f else 0.68f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = size.height * 0.52f
+                    ),
+                    cornerRadius = CornerRadius(cornerRadiusDp.toPx(), cornerRadiusDp.toPx())
+                )
+            }
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(rimStart, Color.White.copy(alpha = 0.18f), rimEnd),
+                    start = Offset(0f, 0f),
+                    end = Offset(400f, 160f)
+                ),
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+@Composable
+fun LiquidGlassOrb(
+    onClick: () -> Unit,
+    size: Dp = 44.dp,
+    darkGlassOverride: Boolean = false,
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    LiquidGlassCapsule(
+        onClick = onClick,
+        shape = CircleShape,
+        cornerRadiusDp = size / 2,
+        darkGlassOverride = darkGlassOverride,
+        highlighted = highlighted,
+        modifier = modifier.size(size),
+        content = content
+    )
 }
 
 /**
- * True hardware-accelerated 3D Y-axis perspective Flip Card (翻转动画).
- * Front shows primary poster/preview; flipped back reveals quick synopsis/rating/actions.
+ * 120Hz Hardware-Accelerated 3D Y-Axis Perspective Flip Card.
  */
 @Composable
 fun FlipCard3D(
@@ -120,10 +244,7 @@ fun FlipCard3D(
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (flipped) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.76f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
         label = "flip_card_3d_rotation"
     )
     val density = LocalDensity.current.density
@@ -131,7 +252,7 @@ fun FlipCard3D(
     Box(
         modifier = modifier.graphicsLayer {
             rotationY = rotation
-            cameraDistance = 14f * density
+            cameraDistance = 15f * density
         }
     ) {
         if (rotation <= 90f) {
@@ -149,7 +270,7 @@ fun FlipCard3D(
 }
 
 /**
- * iOS-inspired sliding pill Segmented Control with spring indicator.
+ * Draggable Elastic Liquid Glass Segmented Control (press & slide smoothly at 120Hz!).
  */
 @Composable
 fun CineSegmentedControl(
@@ -159,70 +280,239 @@ fun CineSegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val cineColors = LocalCineColors.current
-    val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    val outerShape = RoundedCornerShape(cineColors.chipCornerRadius + 4.dp)
-    val innerShape = RoundedCornerShape(cineColors.chipCornerRadius + 1.dp)
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val count = items.size.coerceAtLeast(1)
+    val safeIndex = selectedIndex.coerceIn(0, count - 1)
 
-    Surface(
-        shape = outerShape,
-        color = cineColors.cardElevated,
-        border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragVelocityStretch by remember { mutableFloatStateOf(0f) }
+    val thumbProgress = remember { Animatable(safeIndex.toFloat()) }
+    var lastHapticIdx by remember { mutableIntStateOf(safeIndex) }
+
+    LaunchedEffect(safeIndex, isDragging) {
+        if (!isDragging) {
+            thumbProgress.animateTo(
+                targetValue = safeIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.56f, stiffness = 420f)
+            )
+        }
+    }
+
+    val jellyScaleX by animateFloatAsState(
+        targetValue = if (isDragging) 1.05f + dragVelocityStretch else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 460f),
+        label = "seg_jelly_x"
+    )
+    val jellyScaleY by animateFloatAsState(
+        targetValue = if (isDragging) 0.92f - dragVelocityStretch * 0.25f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 460f),
+        label = "seg_jelly_y"
+    )
+
+    val outerShape = RoundedCornerShape(22.dp)
+    val innerShape = RoundedCornerShape(18.dp)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(3.dp)
-        ) {
-            val segmentWidth = maxWidth / items.size.coerceAtLeast(1)
-            val indicatorOffset by animateDpAsState(
-                targetValue = segmentWidth * safeIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "segmented_pill_offset"
+            .height(46.dp)
+            .clip(outerShape)
+            .background(Brush.verticalGradient(listOf(cineColors.glassFillTop, cineColors.glassFillBottom)))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(listOf(cineColors.glassSpecularRimStart, cineColors.glassSpecularRimEnd)),
+                shape = outerShape
             )
+            .padding(4.dp)
+            .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(count) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isDragging = true
+                    val segPx = trackWidthPx.toFloat() / count
+                    val initialTarget = ((down.position.x / segPx).toInt()).coerceIn(0, count - 1)
+                    scope.launch {
+                        thumbProgress.animateTo(
+                            initialTarget.toFloat(),
+                            spring(dampingRatio = 0.65f, stiffness = 500f)
+                        )
+                    }
+                    lastHapticIdx = initialTarget
+                    var currentIdx = initialTarget
 
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        val dx = change.positionChange().x
+                        if (abs(dx) > 0.5f) {
+                            change.consume()
+                            val newProg = (change.position.x / segPx - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                            dragVelocityStretch = (abs(dx) * 0.006f).coerceIn(0f, 0.14f)
+                            scope.launch { thumbProgress.snapTo(newProg) }
+                            val hovered = newProg.roundToInt().coerceIn(0, count - 1)
+                            if (hovered != lastHapticIdx) {
+                                lastHapticIdx = hovered
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            currentIdx = hovered
+                        }
+                    }
+
+                    isDragging = false
+                    dragVelocityStretch = 0f
+                    onSelect(currentIdx)
+                    scope.launch {
+                        thumbProgress.animateTo(
+                            currentIdx.toFloat(),
+                            spring(dampingRatio = 0.54f, stiffness = 400f)
+                        )
+                    }
+                }
+            }
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val segWidthDp = maxWidth / count
+            val segWidthPx = with(LocalDensity.current) { segWidthDp.toPx() }
+
+            // Elastic Liquid Glass sliding thumb
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(segmentWidth)
+                    .width(segWidthDp)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = thumbProgress.value * segWidthPx
+                        scaleX = jellyScaleX
+                        scaleY = jellyScaleY
+                    }
                     .clip(innerShape)
-                    .background(if (cineColors.isMinimal) Color.White else cineColors.accentPrimary)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                cineColors.glassLensTop.copy(alpha = 0.95f),
+                                cineColors.glassLensBottom.copy(alpha = 0.85f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.65f), cineColors.glassLensRim)
+                        ),
+                        shape = innerShape
+                    )
             )
 
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 items.forEachIndexed { idx, label ->
-                    val selected = idx == safeIndex
+                    val distance = abs(thumbProgress.value - idx).coerceIn(0f, 1f)
+                    val activeRatio = 1f - distance
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .clip(innerShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onSelect(idx) },
+                            .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (activeRatio > 0.5f) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = when {
-                                selected && cineColors.isMinimal -> cineColors.textPrimary
-                                selected -> Color.White
-                                else -> cineColors.textSecondary
-                            }
+                            color = if (activeRatio > 0.5f) cineColors.glassActiveTint else cineColors.glassInactiveTint
                         )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Authentic Theme-Specific Atmospheric Canvas Backdrop:
+ * - Anime mode draws subtle cel-shaded halftone micro-dots, diagonal speedline rays & crisp four-point stars
+ * - Netflix mode draws deep cinema crimson velvet radial vignette
+ * - Minimal mode draws serene warm Nordic travertine ambient light
+ */
+@Composable
+fun ThemeAtmosphereCanvas(modifier: Modifier = Modifier) {
+    val cineColors = LocalCineColors.current
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(color = cineColors.canvas)
+
+        // Upper atmospheric glow
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.0f to cineColors.canvasAmbientTop,
+                0.38f to cineColors.canvas,
+                1.0f to cineColors.canvas
+            )
+        )
+
+        if (cineColors.isAnime) {
+            // Subtle diagonal anime speedlight beams across top sky
+            val beamColor = cineColors.accentSecondary.copy(alpha = 0.06f)
+            for (i in 0..5) {
+                val startX = size.width * (0.12f * i)
+                val path = Path().apply {
+                    moveTo(startX, 0f)
+                    lineTo(startX + 44.dp.toPx(), 0f)
+                    lineTo(startX - 90.dp.toPx(), size.height * 0.34f)
+                    lineTo(startX - 134.dp.toPx(), size.height * 0.34f)
+                    close()
+                }
+                drawPath(path, color = beamColor)
+            }
+
+            // Crisp Japanese manga halftone micro-dot pattern in upper right corner
+            val dotColor = cineColors.accentPrimary.copy(alpha = 0.11f)
+            val step = 14.dp.toPx()
+            for (row in 0..8) {
+                for (col in 0..8) {
+                    val radius = (3.4f - (row + col) * 0.22f).coerceAtLeast(0.6f).dp.toPx() * 0.55f
+                    if (radius > 0.8f) {
+                        drawCircle(
+                            color = dotColor,
+                            radius = radius,
+                            center = Offset(size.width - col * step - 18.dp.toPx(), row * step + 34.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            // Stylized 4-point anime starlight sparkles
+            drawFourPointStar(
+                center = Offset(size.width * 0.86f, 92.dp.toPx()),
+                radius = 9.dp.toPx(),
+                color = cineColors.scoreAccent.copy(alpha = 0.55f)
+            )
+            drawFourPointStar(
+                center = Offset(size.width * 0.14f, 128.dp.toPx()),
+                radius = 6.dp.toPx(),
+                color = cineColors.accentSecondary.copy(alpha = 0.45f)
+            )
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourPointStar(
+    center: Offset,
+    radius: Float,
+    color: Color
+) {
+    val inner = radius * 0.22f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
+    }
+    drawPath(path, color = color)
 }

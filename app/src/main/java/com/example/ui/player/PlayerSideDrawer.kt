@@ -2,6 +2,7 @@ package com.example.ui.player
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -21,24 +22,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -52,6 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,18 +58,20 @@ import com.example.data.local.AspectRatioMode
 import com.example.data.local.PlayerCarrierType
 import com.example.data.model.ExternalPlayerApp
 import com.example.data.model.PlayLine
+import com.example.ui.components.LiquidGlassCapsule
+import com.example.ui.components.LiquidGlassOrb
+import com.example.ui.components.jellyPressPhysics
 import kotlin.math.roundToInt
 
 enum class PlayerDrawerTab(val title: String) {
-    EPISODES("选集线路"),
-    SKIP_AB("片头尾/AB"),
-    PRO_SETTINGS("倍速/画面"),
-    CARRIER("内核/外播")
+    EPISODES("选集"),
+    SKIP_AB("片头尾"),
+    PRO_SETTINGS("画面"),
+    CARRIER("内核")
 }
 
 /**
- * Fullscreen Landscape Slide-Over Cinema Side Drawer (Infuse / Bilibili pro standard).
- * Slides smoothly over the right 340dp edge without breaking immersive fullscreen.
+ * Fullscreen Landscape Refractive Liquid Glass Side Drawer.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,20 +123,32 @@ fun FullscreenCinemaSideDrawer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color.Black.copy(alpha = 0.40f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss
             )
     ) {
-        Surface(
-            color = Color(0xF00D0D12),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+        val drawerShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+        Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(346.dp)
+                .width(350.dp)
+                .clip(drawerShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xEE14151D), Color(0xF50A0B0F))
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))
+                    ),
+                    shape = drawerShape
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -148,38 +160,26 @@ fun FullscreenCinemaSideDrawer(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // Drawer Header + Tabs
+                // Clean tab bar + close glass orb (no redundant title text)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "影院专业控制中心",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭面板", tint = Color.White.copy(alpha = 0.8f))
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PlayerDrawerTab.entries.forEach { tab ->
-                        val selected = tab == activeTab
-                        Surface(
-                            onClick = { activeTab = tab },
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (selected) accentColor else Color.White.copy(alpha = 0.1f),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 7.dp)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlayerDrawerTab.entries.forEach { tab ->
+                            val selected = tab == activeTab
+                            LiquidGlassCapsule(
+                                onClick = { activeTab = tab },
+                                shape = CircleShape,
+                                darkGlassOverride = !selected,
+                                highlighted = selected,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
                             ) {
                                 Text(
                                     text = tab.title,
@@ -191,6 +191,19 @@ fun FullscreenCinemaSideDrawer(
                                 )
                             }
                         }
+                    }
+
+                    LiquidGlassOrb(
+                        onClick = onDismiss,
+                        size = 34.dp,
+                        darkGlassOverride = true
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "关闭",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
 
@@ -228,15 +241,15 @@ fun FullscreenCinemaSideDrawer(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("共 ${eps.size} 集", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                                Surface(
+                                Text("${eps.size} 集", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+                                LiquidGlassCapsule(
                                     onClick = { reverseOrder = !reverseOrder },
-                                    color = Color.White.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = CircleShape,
+                                    darkGlassOverride = true
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Icon(Icons.Filled.SwapVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
@@ -252,14 +265,15 @@ fun FullscreenCinemaSideDrawer(
                             ) {
                                 indexed.forEach { (epIdx, ep) ->
                                     val isCurrent = selectedLine == currentLineIndex && epIdx == currentEpisodeIndex
-                                    Surface(
+                                    LiquidGlassCapsule(
                                         onClick = {
                                             onSelectLineEpisode(selectedLine, epIdx)
                                             onDismiss()
                                         },
                                         shape = RoundedCornerShape(10.dp),
-                                        color = if (isCurrent) accentColor else Color.White.copy(alpha = 0.1f),
-                                        border = BorderStroke(0.8.dp, if (isCurrent) accentColor else Color.White.copy(alpha = 0.15f))
+                                        cornerRadiusDp = 10.dp,
+                                        darkGlassOverride = !isCurrent,
+                                        highlighted = isCurrent
                                     ) {
                                         Text(
                                             text = ep.name,
@@ -280,7 +294,7 @@ fun FullscreenCinemaSideDrawer(
                             var localAutoIntro by remember(autoSkipIntro) { mutableStateOf(autoSkipIntro) }
                             var localAutoOutro by remember(autoSkipOutro) { mutableStateOf(autoSkipOutro) }
 
-                            DrawerToggleRow("自动跳过片头 (${formatDurationMs(localIntro * 1000L)})", localAutoIntro) {
+                            DrawerToggleRow("跳过片头 ${formatDurationMs(localIntro * 1000L)}", localAutoIntro) {
                                 localAutoIntro = it
                                 onSaveSkip(localIntro, localOutro, localAutoIntro, localAutoOutro)
                             }
@@ -299,7 +313,7 @@ fun FullscreenCinemaSideDrawer(
                                     }
                                 }
                                 val curSec = (currentPositionMs / 1000L).toInt().coerceIn(0, 300)
-                                DrawerPill("标记当前(${curSec}s)", false, accentColor) {
+                                DrawerPill("当前 ${curSec}s", false, accentColor) {
                                     localIntro = curSec
                                     localAutoIntro = true
                                     onSaveSkip(localIntro, localOutro, localAutoIntro, localAutoOutro)
@@ -308,7 +322,7 @@ fun FullscreenCinemaSideDrawer(
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
 
-                            DrawerToggleRow("自动跳过片尾 (${formatDurationMs(localOutro * 1000L)})", localAutoOutro) {
+                            DrawerToggleRow("跳过片尾 ${formatDurationMs(localOutro * 1000L)}", localAutoOutro) {
                                 localAutoOutro = it
                                 onSaveSkip(localIntro, localOutro, localAutoIntro, localAutoOutro)
                             }
@@ -330,26 +344,21 @@ fun FullscreenCinemaSideDrawer(
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
 
-                            // A-B Loop Repeat Controls
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.Repeat, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("A-B 片段复读循环", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                Text("A-B 区间循环", style = MaterialTheme.typography.titleSmall, color = Color.White)
                             }
-                            Text(
-                                text = when {
-                                    abStartMs != null && abEndMs != null ->
-                                        "循环区间：${formatDurationMs(abStartMs)} → ${formatDurationMs(abEndMs)}"
-                                    abStartMs != null ->
-                                        "已定起点 A：${formatDurationMs(abStartMs)}，请设定终点 B"
-                                    else -> "未开启 · 适合精彩打斗/外语台词精听复读"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
+                            if (abStartMs != null || abEndMs != null) {
+                                Text(
+                                    text = "${abStartMs?.let { formatDurationMs(it) } ?: "--:--"} → ${abEndMs?.let { formatDurationMs(it) } ?: "--:--"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF38BDF8)
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DrawerPill("设起点 A", abStartMs != null, Color(0xFF38BDF8), onSetAbStart)
-                                DrawerPill("设终点 B", abEndMs != null, Color(0xFF38BDF8), onSetAbEnd)
+                                DrawerPill("起点 A", abStartMs != null, Color(0xFF38BDF8), onSetAbStart)
+                                DrawerPill("终点 B", abEndMs != null, Color(0xFF38BDF8), onSetAbEnd)
                                 if (abStartMs != null || abEndMs != null) {
                                     DrawerPill("清除", false, Color(0xFFEF4444), onClearAbLoop)
                                 }
@@ -357,7 +366,7 @@ fun FullscreenCinemaSideDrawer(
                         }
 
                         PlayerDrawerTab.PRO_SETTINGS -> {
-                            Text("播放倍速", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                            Text("倍速", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f).forEach { s ->
                                     DrawerPill("${s}x", speed == s, accentColor) { onSpeedChange(s) }
@@ -379,14 +388,14 @@ fun FullscreenCinemaSideDrawer(
                             }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
-                            DrawerToggleRow("画面水平镜像翻转", isMirrored, onMirrorToggle)
+                            DrawerToggleRow("水平镜像翻转", isMirrored, onMirrorToggle)
                             DrawerToggleRow("自动连播下一集", autoPlayNext, onAutoNextToggle)
-                            DrawerToggleRow("单集循环播放", loopSingle, onLoopToggle)
-                            DrawerToggleRow("实时解码参数 HUD", showStatsHud, onShowStatsToggle)
+                            DrawerToggleRow("单集循环", loopSingle, onLoopToggle)
+                            DrawerToggleRow("解码参数 HUD", showStatsHud, onShowStatsToggle)
 
                             if (trackSummary.isNotBlank()) {
                                 Surface(
-                                    color = Color.White.copy(alpha = 0.07f),
+                                    color = Color.White.copy(alpha = 0.06f),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -401,7 +410,7 @@ fun FullscreenCinemaSideDrawer(
                         }
 
                         PlayerDrawerTab.CARRIER -> {
-                            Text("内置播放载体内核", style = MaterialTheme.typography.labelLarge, color = accentColor)
+                            Text("内置内核", style = MaterialTheme.typography.labelLarge, color = accentColor)
                             listOf(
                                 PlayerCarrierType.EXO_HARDWARE,
                                 PlayerCarrierType.EXO_SOFTWARE,
@@ -415,9 +424,11 @@ fun FullscreenCinemaSideDrawer(
                                         onDismiss()
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                                    color = if (selected) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
                                     border = BorderStroke(0.9.dp, if (selected) accentColor else Color.White.copy(alpha = 0.12f)),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .jellyPressPhysics(1.02f, 0.96f)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
                                         Text(carrier.displayName, style = MaterialTheme.typography.labelLarge, color = Color.White)
@@ -432,7 +443,7 @@ fun FullscreenCinemaSideDrawer(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("外部 APP 播放器", style = MaterialTheme.typography.labelLarge, color = Color(0xFF38BDF8))
+                                Text("外部播放器", style = MaterialTheme.typography.labelLarge, color = Color(0xFF38BDF8))
                                 DrawerPill("系统选择器", false, Color(0xFF38BDF8)) {
                                     onLaunchExternal(null)
                                     onDismiss()
@@ -455,24 +466,35 @@ fun FullscreenCinemaSideDrawer(
                                             Text(app.supportedFormats, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
                                         }
                                         if (app.isInstalled) {
-                                            Button(
+                                            LiquidGlassCapsule(
                                                 onClick = {
                                                     onLaunchExternal(app)
                                                     onDismiss()
                                                 },
-                                                colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                                                shape = RoundedCornerShape(8.dp)
+                                                shape = CircleShape,
+                                                highlighted = true
                                             ) {
-                                                Text("投播", style = MaterialTheme.typography.labelSmall)
+                                                Text(
+                                                    "投播",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                )
                                             }
                                         } else {
-                                            OutlinedButton(
+                                            LiquidGlassCapsule(
                                                 onClick = { onDownloadExternalApp(app) },
-                                                shape = RoundedCornerShape(8.dp)
+                                                shape = CircleShape,
+                                                darkGlassOverride = true
                                             ) {
-                                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
-                                                Spacer(Modifier.width(3.dp))
-                                                Text("获取", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text("获取", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                                }
                                             }
                                         }
                                     }
@@ -493,17 +515,17 @@ private fun DrawerPill(
     accent: Color,
     onClick: () -> Unit
 ) {
-    Surface(
+    LiquidGlassCapsule(
         onClick = onClick,
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) accent else Color.White.copy(alpha = 0.1f),
-        border = BorderStroke(0.75.dp, if (selected) accent else Color.White.copy(alpha = 0.16f))
+        shape = CircleShape,
+        darkGlassOverride = !selected,
+        highlighted = selected
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
         )
     }
 }
