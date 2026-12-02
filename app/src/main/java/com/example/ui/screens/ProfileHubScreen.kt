@@ -127,24 +127,16 @@ fun ProfileHubScreen(
                     color = cineColors.textSecondary
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        0 to "主题与引擎",
-                        1 to "离线缓存 (${downloads.size})",
-                        2 to "收藏/历史 (${favorites.size + watchHistory.size})"
-                    ).forEach { (idx, label) ->
-                        FilterChip(
-                            selected = selectedSection == idx,
-                            onClick = { selectedSection = idx },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = cineColors.accentPrimary,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("hub_segment_$idx")
-                        )
-                    }
-                }
+                com.example.ui.components.CineSegmentedControl(
+                    items = listOf(
+                        "主题与引擎",
+                        "离线缓存 (${downloads.size})",
+                        "收藏/历史"
+                    ),
+                    selectedIndex = selectedSection,
+                    onSelect = { selectedSection = it },
+                    modifier = Modifier.testTag("hub_segmented_control")
+                )
             }
         }
 

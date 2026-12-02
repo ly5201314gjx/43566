@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,8 +57,11 @@ import com.example.data.local.VideoSourceEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.VodItem
 import com.example.ui.components.ContinueWatchingCard
-import com.example.ui.components.HeroBillboardCard
+import com.example.ui.components.HeroCoverflowCarousel
 import com.example.ui.components.PosterVodCard
+import com.example.ui.components.RankedPosterVodCard
+import com.example.ui.components.StaggeredReveal
+import com.example.ui.components.tactilePressScale
 import com.example.ui.theme.LocalCineColors
 import com.example.ui.viewmodel.HomeUiState
 
@@ -88,14 +92,14 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 114.dp)
     ) {
-        // iOS + Netflix crisp static Top Header
+        // Editorial iOS + Netflix Top Header
         item(key = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -106,32 +110,33 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = "影境",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
                         color = if (cineColors.isMinimal) cineColors.textPrimary else cineColors.accentPrimary
                     )
 
-                    // Quick Source Switcher Pill
                     Box {
                         Surface(
                             onClick = { sourceDropdownExpanded = true },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(cineColors.chipCornerRadius + 4.dp),
                             color = cineColors.cardSurface,
-                            border = BorderStroke(1.dp, cineColors.hairlineBorder),
-                            modifier = Modifier.testTag("home_source_switcher")
+                            border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
+                            modifier = Modifier
+                                .tactilePressScale(0.96f)
+                                .testTag("home_source_switcher")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.CloudQueue,
                                     contentDescription = null,
                                     tint = cineColors.accentSecondary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = homeState.activeSource?.name ?: "选择片源",
+                                    text = homeState.activeSource?.name ?: "切换片源",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = cineColors.textPrimary,
                                     maxLines = 1,
@@ -139,7 +144,7 @@ fun HomeScreen(
                                 )
                                 Icon(
                                     imageVector = Icons.Filled.KeyboardArrowDown,
-                                    contentDescription = "切换影视源",
+                                    contentDescription = "选择片源",
                                     tint = cineColors.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -187,17 +192,18 @@ fun HomeScreen(
                         onClick = onOpenThemeSwitcher,
                         shape = CircleShape,
                         color = cineColors.cardSurface,
-                        border = BorderStroke(1.dp, cineColors.hairlineBorder),
+                        border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
+                            .tactilePressScale(0.92f)
                             .testTag("home_theme_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.Palette,
-                                contentDescription = "切换主题风格 (${currentTheme.displayName})",
+                                contentDescription = "切换主题 (${currentTheme.displayName})",
                                 tint = cineColors.accentPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -205,17 +211,18 @@ fun HomeScreen(
                         onClick = onOpenSearch,
                         shape = CircleShape,
                         color = cineColors.cardSurface,
-                        border = BorderStroke(1.dp, cineColors.hairlineBorder),
+                        border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
+                            .tactilePressScale(0.92f)
                             .testTag("home_search_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.Search,
-                                contentDescription = "聚合搜索",
+                                contentDescription = "全站搜索",
                                 tint = cineColors.textPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -223,16 +230,21 @@ fun HomeScreen(
             }
         }
 
-        // Category Horizontal Chips
+        // Category Chips with theme-tailored pill colors
         if (homeState.categories.isNotEmpty()) {
             item(key = "categories") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    modifier = Modifier.padding(bottom = 14.dp)
                 ) {
-                    items(homeState.categories, key = { it.id }) { cat ->
+                    itemsIndexed(homeState.categories, key = { _, it -> it.id }) { idx, cat ->
                         val selected = cat.id == homeState.selectedCategoryId
+                        val selectedBg = if (cineColors.isAnime) {
+                            cineColors.badgePalette[idx % cineColors.badgePalette.size]
+                        } else {
+                            cineColors.accentPrimary
+                        }
                         FilterChip(
                             selected = selected,
                             onClick = { onSelectCategory(cat.id) },
@@ -242,16 +254,16 @@ fun HomeScreen(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(cineColors.chipCornerRadius + 2.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = cineColors.cardSurface,
                                 labelColor = cineColors.textSecondary,
-                                selectedContainerColor = cineColors.accentPrimary,
+                                selectedContainerColor = selectedBg,
                                 selectedLabelColor = Color.White
                             ),
                             border = BorderStroke(
-                                1.dp,
-                                if (selected) cineColors.accentPrimary else cineColors.hairlineBorder
+                                cineColors.borderWidth,
+                                if (selected) selectedBg else cineColors.hairlineBorder
                             )
                         )
                     }
@@ -259,20 +271,20 @@ fun HomeScreen(
             }
         }
 
-        // Loading / Error Banner
+        // Loading / Error States
         if (homeState.isLoading && homeState.items.isEmpty()) {
             item(key = "loading") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
+                        .height(340.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = cineColors.accentPrimary)
+                        CircularProgressIndicator(color = cineColors.accentPrimary, strokeWidth = 3.dp)
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "正在连接「${homeState.activeSource?.name ?: "影视源"}」...",
+                            text = "正在加载「${homeState.activeSource?.name ?: "影视源"}」...",
                             style = MaterialTheme.typography.bodySmall,
                             color = cineColors.textSecondary
                         )
@@ -282,35 +294,26 @@ fun HomeScreen(
         } else if (homeState.errorMessage != null && homeState.items.isEmpty()) {
             item(key = "error") {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(cineColors.cardCornerRadius),
                     color = cineColors.cardSurface,
-                    border = BorderStroke(1.dp, cineColors.hairlineBorder),
+                    border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = homeState.errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = cineColors.textPrimary
-                        )
+                        Text(homeState.errorMessage, style = MaterialTheme.typography.bodyMedium, color = cineColors.textPrimary)
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = onSwitchToOpenBuiltIn,
                                 colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
                                 shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("切换开放4K直连片库")
-                            }
-                            OutlinedButton(
-                                onClick = onRefresh,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
+                            ) { Text("切换开放4K直连片库") }
+                            OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
                                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("重试")
@@ -321,70 +324,71 @@ fun HomeScreen(
             }
         }
 
-        // Featured Hero Billboard
-        val heroItem = homeState.items.firstOrNull()
-        if (heroItem != null) {
-            item(key = "hero_${heroItem.vodKey}") {
-                val heroIsFav = favorites.any { it.vodKey == heroItem.vodKey }
-                HeroBillboardCard(
-                    item = heroItem,
-                    isFavorite = heroIsFav,
-                    onPlayClick = { onPlayDirectly(heroItem) },
-                    onDetailClick = { onOpenDetail(heroItem) },
-                    onToggleFavorite = { onToggleFavorite(heroItem) },
-                    modifier = Modifier.padding(horizontal = 16.dp)
+        // 3D Overlap Perspective Hero Carousel + 3D Flip Synopsis Cards
+        if (homeState.items.isNotEmpty()) {
+            item(key = "hero_coverflow") {
+                HeroCoverflowCarousel(
+                    items = homeState.items,
+                    favorites = favorites,
+                    onPlayClick = onPlayDirectly,
+                    onDetailClick = onOpenDetail,
+                    onToggleFavorite = onToggleFavorite
                 )
             }
         }
 
-        // Continue Watching Rail (if user has local watch history)
+        // Continue Watching Rail
         if (watchHistory.isNotEmpty()) {
             item(key = "continue_watching_section") {
-                Spacer(Modifier.height(22.dp))
-                SectionHeaderRow(title = "继续观看", subtitle = "本地进度自动同步")
+                Spacer(Modifier.height(24.dp))
+                EditorialSectionHeader(title = "继续观看", subtitle = "本地秒级进度同步")
                 Spacer(Modifier.height(10.dp))
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(watchHistory.take(10), key = { it.vodKey }) { hist ->
-                        ContinueWatchingCard(
-                            history = hist,
-                            onClick = { onResumeHistory(hist) }
-                        )
+                        ContinueWatchingCard(history = hist, onClick = { onResumeHistory(hist) })
                     }
                 }
             }
         }
 
-        // Editorial Netflix-style Horizontal Rails grouped cleanly
+        // Netflix-style TOP 10 Rank Overlapping Rail
         if (homeState.items.isNotEmpty()) {
-            item(key = "trending_rail") {
-                Spacer(Modifier.height(22.dp))
-                SectionHeaderRow(
-                    title = if (cineColors.isAnime) "人气热播榜" else "今日热映精选",
-                    subtitle = "${homeState.items.size} 部可播片源"
+            item(key = "top_ranked_rail") {
+                Spacer(Modifier.height(26.dp))
+                EditorialSectionHeader(
+                    title = when {
+                        cineColors.isAnime -> "本周人气番剧榜"
+                        cineColors.isMinimal -> "精选榜单 · Top Picks"
+                        else -> "今日影院 TOP 榜"
+                    },
+                    subtitle = "左右滑动探索"
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(homeState.items.take(10), key = { "rail_${it.vodKey}" }) { vod ->
-                        PosterVodCard(
-                            item = vod,
-                            onClick = { onOpenDetail(vod) }
-                        )
+                    itemsIndexed(homeState.items.take(10), key = { _, it -> "rank_${it.vodKey}" }) { idx, vod ->
+                        StaggeredReveal(index = idx) {
+                            RankedPosterVodCard(
+                                rank = idx + 1,
+                                item = vod,
+                                onClick = { onOpenDetail(vod) }
+                            )
+                        }
                     }
                 }
             }
 
-            // 3-Column Poster Grid for browsing full catalog
+            // Full 3-Column Cinema Catalog
             item(key = "catalog_header") {
-                Spacer(Modifier.height(24.dp))
-                SectionHeaderRow(
+                Spacer(Modifier.height(26.dp))
+                EditorialSectionHeader(
                     title = "全部片库",
-                    subtitle = homeState.activeSource?.name.orEmpty()
+                    subtitle = "${homeState.items.size} 部 · ${homeState.activeSource?.name.orEmpty()}"
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -395,8 +399,8 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     rowItems.forEach { vod ->
                         PosterVodCard(
@@ -416,7 +420,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp),
+                            .padding(vertical = 18.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         OutlinedButton(
@@ -434,7 +438,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SectionHeaderRow(
+private fun EditorialSectionHeader(
     title: String,
     subtitle: String
 ) {
@@ -442,15 +446,25 @@ private fun SectionHeaderRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = cineColors.textPrimary
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!cineColors.isMinimal) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(18.dp)
+                        .background(cineColors.accentPrimary, RoundedCornerShape(2.dp))
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = cineColors.textPrimary
+            )
+        }
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,

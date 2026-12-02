@@ -19,58 +19,50 @@ import com.example.data.local.AppThemeStyle
 val LocalCineColors = staticCompositionLocalOf { NetflixExtendedColors }
 
 private val NetflixColorScheme = darkColorScheme(
-    primary = NetflixPrimary,
-    onPrimary = NetflixOnPrimary,
-    secondary = NetflixSecondary,
-    onSecondary = Color(0xFF14141B),
+    primary = NetflixCrimson,
+    onPrimary = Color.White,
+    secondary = NetflixDolbyGold,
+    onSecondary = Color(0xFF121215),
     tertiary = Color(0xFFFF4D57),
-    background = NetflixBackground,
-    onBackground = NetflixTextPrimary,
-    surface = NetflixSurface,
-    onSurface = NetflixTextPrimary,
-    surfaceVariant = NetflixSurfaceElevated,
-    onSurfaceVariant = NetflixTextSecondary,
-    outline = NetflixOutline
+    background = NetflixCanvas,
+    onBackground = NetflixInkPrimary,
+    surface = NetflixCard,
+    onSurface = NetflixInkPrimary,
+    surfaceVariant = NetflixCardElevated,
+    onSurfaceVariant = NetflixInkSecondary,
+    outline = NetflixDivider
 )
 
-private val AnimeColorScheme = darkColorScheme(
-    primary = AnimePrimary,
-    onPrimary = AnimeOnPrimary,
-    secondary = AnimeSecondary,
-    onSecondary = Color(0xFF0E0B1D),
-    tertiary = AnimeTertiary,
-    onTertiary = Color(0xFF1A1430),
-    background = AnimeBackground,
-    onBackground = AnimeTextPrimary,
-    surface = AnimeSurface,
-    onSurface = AnimeTextPrimary,
-    surfaceVariant = AnimeSurfaceElevated,
-    onSurfaceVariant = AnimeTextSecondary,
-    outline = AnimeOutline
+private val AnimeColorScheme = lightColorScheme(
+    primary = AnimeSakuraRed,
+    onPrimary = Color.White,
+    secondary = AnimeSkyBlue,
+    onSecondary = Color.White,
+    tertiary = AnimeMangoGold,
+    onTertiary = AnimeInkPrimary,
+    background = AnimeCanvas,
+    onBackground = AnimeInkPrimary,
+    surface = AnimeCard,
+    onSurface = AnimeInkPrimary,
+    surfaceVariant = AnimeCardElevated,
+    onSurfaceVariant = AnimeInkSecondary,
+    outline = AnimeDivider
 )
 
 private val MinimalColorScheme = lightColorScheme(
-    primary = MinimalPrimary,
-    onPrimary = MinimalOnPrimary,
-    secondary = MinimalSecondary,
+    primary = MinimalObsidian,
+    onPrimary = Color.White,
+    secondary = MinimalPrecisionBlue,
     onSecondary = Color.White,
-    tertiary = MinimalTertiary,
+    tertiary = MinimalAmber,
     onTertiary = Color.White,
-    background = MinimalBackground,
-    onBackground = MinimalTextPrimary,
-    surface = MinimalSurface,
-    onSurface = MinimalTextPrimary,
-    surfaceVariant = MinimalSurfaceElevated,
-    onSurfaceVariant = MinimalTextSecondary,
-    outline = MinimalOutline
-)
-
-val CineShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    background = MinimalCanvas,
+    onBackground = MinimalInkPrimary,
+    surface = MinimalCard,
+    onSurface = MinimalInkPrimary,
+    surfaceVariant = MinimalCardElevated,
+    onSurfaceVariant = MinimalInkSecondary,
+    outline = MinimalDivider
 )
 
 @Composable
@@ -90,6 +82,14 @@ fun CineGlassTheme(
         AppThemeStyle.ULTRA_MINIMAL -> MinimalExtendedColors
     }
 
+    val shapes = Shapes(
+        extraSmall = RoundedCornerShape(extendedColors.chipCornerRadius),
+        small = RoundedCornerShape(extendedColors.posterCornerRadius),
+        medium = RoundedCornerShape(extendedColors.cardCornerRadius),
+        large = RoundedCornerShape(extendedColors.cardCornerRadius + 4.dp),
+        extraLarge = RoundedCornerShape(28.dp)
+    )
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -106,7 +106,7 @@ fun CineGlassTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = CineTypography,
-            shapes = CineShapes,
+            shapes = shapes,
             content = content
         )
     }

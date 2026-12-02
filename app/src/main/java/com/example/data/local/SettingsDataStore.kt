@@ -17,9 +17,9 @@ private val Context.cineSettingsDataStore: DataStore<Preferences> by preferences
 )
 
 enum class AppThemeStyle(val displayName: String, val subtitle: String) {
-    NETFLIX_CINEMA("奈飞暗黑影院", "深邃影院红黑 · 沉浸大片质感"),
-    ANIME_VIBRANT("二次元霓虹幻彩", "高饱和樱粉青蓝 · 动漫跃动视觉"),
-    ULTRA_MINIMAL("极致简约白昼", "纯净建筑留白 · iOS 极简美学")
+    NETFLIX_CINEMA("奈飞暗黑影院", "OLED 极黑影院 · 经典绯红与杜比金层次"),
+    ANIME_VIBRANT("二次元元气漫境", "高饱和日系漫感 · 樱红天蓝明快撞色"),
+    ULTRA_MINIMAL("极致简约画廊", "Apple 钛灰留白 · 瑞士级极简排版秩序")
 }
 
 enum class PlayerCarrierType(val displayName: String, val subtitle: String) {

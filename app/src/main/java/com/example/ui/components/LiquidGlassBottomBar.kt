@@ -43,12 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,9 +69,9 @@ enum class MainNavTab(
 }
 
 /**
- * Minimalist iOS-inspired Liquid Glass floating bottom navigation pill.
- * Per design requirement, ONLY this bottom navigation bar uses dynamic liquid glass visuals
- * (translucent refractive capsule, specular rim highlight, and spring-gliding liquid lens pill).
+ * Refined iOS 26 Minimalist Liquid Glass Floating Bottom Bar.
+ * Exclusively uses dynamic translucent refraction & spring-gliding liquid crystal lens;
+ * all other screens & cards stay crisp and static without glass bloat.
  */
 @Composable
 fun LiquidGlassBottomBar(
@@ -82,13 +82,13 @@ fun LiquidGlassBottomBar(
     val cineColors = LocalCineColors.current
     val tabs = MainNavTab.entries
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
-    val capsuleShape = RoundedCornerShape(32.dp)
+    val capsuleShape = RoundedCornerShape(34.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -96,44 +96,41 @@ fun LiquidGlassBottomBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .shadow(
-                    elevation = if (cineColors.isMinimal) 16.dp else 22.dp,
+                    elevation = if (cineColors.isDark) 26.dp else 18.dp,
                     shape = capsuleShape,
-                    ambientColor = if (cineColors.isMinimal) Color(0x2A000000) else Color(0x99000000),
-                    spotColor = if (cineColors.isAnime) cineColors.accentPrimary.copy(alpha = 0.35f) else Color(0x88000000)
+                    ambientColor = if (cineColors.isDark) Color(0xAA000000) else Color(0x28000000),
+                    spotColor = if (cineColors.isAnime) cineColors.accentPrimary.copy(alpha = 0.25f) else Color(0x44000000)
                 )
                 .clip(capsuleShape)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            cineColors.glassBaseColor.copy(alpha = 0.88f),
-                            cineColors.glassBaseColor.copy(alpha = 0.74f)
-                        )
+                        colors = listOf(cineColors.glassBaseTop, cineColors.glassBaseBottom)
                     )
                 )
                 .drawBehind {
-                    // Subtle internal liquid glass top sheen refraction
+                    // Subtle optical caustic specular highlight across top curve of glass pill
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (cineColors.isMinimal) 0.55f else 0.14f),
+                                Color.White.copy(alpha = if (cineColors.isDark) 0.16f else 0.72f),
                                 Color.Transparent
                             ),
                             startY = 0f,
-                            endY = size.height * 0.52f
+                            endY = size.height * 0.48f
                         ),
-                        cornerRadius = CornerRadius(32.dp.toPx(), 32.dp.toPx())
+                        cornerRadius = CornerRadius(34.dp.toPx(), 34.dp.toPx())
                     )
                 }
                 .border(
-                    width = 1.2.dp,
+                    width = 1.15.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
                             cineColors.glassRimTopLeft,
-                            Color.White.copy(alpha = if (cineColors.isMinimal) 0.45f else 0.12f),
+                            Color.White.copy(alpha = if (cineColors.isDark) 0.14f else 0.52f),
                             cineColors.glassRimBottomRight
                         ),
                         start = Offset(0f, 0f),
-                        end = Offset(900f, 240f)
+                        end = Offset(900f, 220f)
                     ),
                     shape = capsuleShape
                 )
@@ -143,36 +140,33 @@ fun LiquidGlassBottomBar(
             val lensOffset by animateDpAsState(
                 targetValue = tabWidth * selectedIndex,
                 animationSpec = spring(
-                    dampingRatio = 0.72f,
+                    dampingRatio = 0.68f,
                     stiffness = Spring.StiffnessMedium
                 ),
                 label = "liquid_glass_lens_offset"
             )
 
-            // Gliding refractive liquid glass lens capsule behind active tab
+            // Gliding refractive liquid crystal lens droplet
             Box(
                 modifier = Modifier
                     .offset(x = lensOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                cineColors.glassLensFill.copy(alpha = 0.95f),
-                                cineColors.glassLensFill.copy(alpha = 0.55f)
-                            )
+                            colors = listOf(cineColors.glassLensTop, cineColors.glassLensBottom)
                         )
                     )
                     .border(
-                        width = 1.dp,
+                        width = 0.9.dp,
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (cineColors.isMinimal) 0.85f else 0.36f),
+                                Color.White.copy(alpha = if (cineColors.isDark) 0.34f else 0.92f),
                                 cineColors.glassLensBorder
                             )
                         ),
-                        shape = RoundedCornerShape(26.dp)
+                        shape = RoundedCornerShape(28.dp)
                     )
             )
 
@@ -183,12 +177,17 @@ fun LiquidGlassBottomBar(
                 tabs.forEach { tab ->
                     val isSelected = tab == currentTab
                     val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 0.96f,
+                        targetValue = if (isSelected) 1.1f else 0.95f,
                         animationSpec = spring(
-                            dampingRatio = 0.65f,
+                            dampingRatio = 0.6f,
                             stiffness = Spring.StiffnessMediumLow
                         ),
                         label = "tab_icon_scale"
+                    )
+                    val iconLift by animateDpAsState(
+                        targetValue = if (isSelected) (-1).dp else 0.dp,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                        label = "tab_icon_lift"
                     )
                     val contentColor = if (isSelected) {
                         cineColors.glassActiveContent
@@ -200,7 +199,7 @@ fun LiquidGlassBottomBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(26.dp))
+                            .clip(RoundedCornerShape(28.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(bounded = true, color = cineColors.accentPrimary)
@@ -214,8 +213,12 @@ fun LiquidGlassBottomBar(
                             contentDescription = tab.label,
                             tint = contentColor,
                             modifier = Modifier
+                                .offset(y = iconLift)
                                 .size(22.dp)
-                                .scale(iconScale)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
                         Text(
                             text = tab.label,
