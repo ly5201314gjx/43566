@@ -1,0 +1,6 @@
+{
+  "name": "影境",
+  "description": "全能多源影视站安卓客户端，融合 iOS 与奈飞美学及液态玻璃底栏，内置三种主题风格、MacCMS 多源采集与自定义源、全功能 Media3 与多载体播放器及本地离线缓存。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
