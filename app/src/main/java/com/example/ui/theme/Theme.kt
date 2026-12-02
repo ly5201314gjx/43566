@@ -29,7 +29,7 @@ val LocalCineColors = staticCompositionLocalOf { NetflixExtendedColors }
  */
 fun CineExtendedColors.cardShape(radius: Dp = cardCornerRadius): Shape {
     return if (isAnime) {
-        CutCornerShape(topStart = radius * 0.7f, bottomEnd = radius * 0.7f, topEnd = 4.dp, bottomStart = 4.dp)
+        CutCornerShape(topStart = radius * 0.52f, bottomEnd = radius * 0.52f, topEnd = radius * 0.55f, bottomStart = radius * 0.55f)
     } else {
         RoundedCornerShape(radius)
     }
@@ -37,7 +37,7 @@ fun CineExtendedColors.cardShape(radius: Dp = cardCornerRadius): Shape {
 
 fun CineExtendedColors.tagShape(radius: Dp = chipCornerRadius): Shape {
     return if (isAnime) {
-        CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp, topEnd = 2.dp, bottomStart = 2.dp)
+        CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp, topEnd = 4.dp, bottomStart = 4.dp)
     } else {
         RoundedCornerShape(radius)
     }
@@ -58,13 +58,13 @@ private val NetflixColorScheme = darkColorScheme(
     outline = NetflixDivider
 )
 
-private val AnimeColorScheme = darkColorScheme(
+private val AnimeColorScheme = lightColorScheme(
     primary = AnimeSakura,
     onPrimary = Color.White,
     secondary = AnimeSkyCyan,
-    onSecondary = Color(0xFF0A1224),
+    onSecondary = Color.White,
     tertiary = AnimeStarGold,
-    onTertiary = Color(0xFF161A2E),
+    onTertiary = Color.White,
     background = AnimeCanvas,
     onBackground = AnimeInkPrimary,
     surface = AnimeCard,

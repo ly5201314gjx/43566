@@ -278,8 +278,9 @@ private fun SourceCardItem(
         onClick = onUseAsActive,
         shape = cineColors.cardShape(),
         color = cineColors.cardSurface,
+        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
         border = BorderStroke(
-            width = if (isActive) 1.8.dp else cineColors.borderWidth,
+            width = if (isActive) 1.5.dp else cineColors.borderWidth,
             color = if (isActive) cineColors.accentPrimary else cineColors.hairlineBorder
         ),
         modifier = Modifier

@@ -68,18 +68,18 @@ import kotlin.math.roundToInt
  * Pressing slightly squishes horizontally & compresses vertically, then rebounds elastically.
  */
 fun Modifier.jellyPressPhysics(
-    squashX: Float = 1.045f,
-    squashY: Float = 0.935f
+    squashX: Float = 1.035f,
+    squashY: Float = 0.945f
 ): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
     val scaleX by animateFloatAsState(
         targetValue = if (pressed) squashX else 1f,
-        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 540f),
         label = "jelly_scale_x"
     )
     val scaleY by animateFloatAsState(
         targetValue = if (pressed) squashY else 1f,
-        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 540f),
         label = "jelly_scale_y"
     )
     this
@@ -88,11 +88,12 @@ fun Modifier.jellyPressPhysics(
             this.scaleY = scaleY
         }
         .pointerInput(Unit) {
-            while (true) {
-                awaitPointerEventScope {
-                    awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                pressed = true
+                try {
                     waitForUpOrCancellation()
+                } finally {
                     pressed = false
                 }
             }
@@ -102,11 +103,11 @@ fun Modifier.jellyPressPhysics(
 /**
  * Tactile spring compression for posters & cards (zero layout pass, pure GPU transform).
  */
-fun Modifier.tactilePressScale(pressedScale: Float = 0.955f): Modifier = composed {
+fun Modifier.tactilePressScale(pressedScale: Float = 0.965f): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 620f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 620f),
         label = "tactile_scale"
     )
     this
@@ -115,11 +116,12 @@ fun Modifier.tactilePressScale(pressedScale: Float = 0.955f): Modifier = compose
             scaleY = scale
         }
         .pointerInput(Unit) {
-            while (true) {
-                awaitPointerEventScope {
-                    awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                pressed = true
+                try {
                     waitForUpOrCancellation()
+                } finally {
                     pressed = false
                 }
             }
@@ -140,19 +142,20 @@ fun LiquidGlassCapsule(
     content: @Composable BoxScope.() -> Unit
 ) {
     val cineColors = LocalCineColors.current
+    val useDarkGlass = darkGlassOverride || cineColors.isDark
     val fillTop = when {
-        highlighted -> cineColors.accentPrimary.copy(alpha = 0.78f)
+        highlighted -> cineColors.accentPrimary.copy(alpha = 0.92f)
         darkGlassOverride -> Color(0xBD181822)
         else -> cineColors.glassFillTop
     }
     val fillBottom = when {
-        highlighted -> cineColors.accentPrimary.copy(alpha = 0.52f)
+        highlighted -> cineColors.accentPrimary.copy(alpha = 0.78f)
         darkGlassOverride -> Color(0x9E0B0B10)
         else -> cineColors.glassFillBottom
     }
     val rimStart = when {
-        highlighted -> Color.White.copy(alpha = 0.72f)
-        darkGlassOverride -> Color.White.copy(alpha = 0.42f)
+        highlighted -> Color.White.copy(alpha = 0.55f)
+        darkGlassOverride -> Color.White.copy(alpha = 0.38f)
         else -> cineColors.glassSpecularRimStart
     }
     val rimEnd = when {
@@ -177,10 +180,10 @@ fun LiquidGlassCapsule(
         modifier = modifier
             .then(interactiveMod)
             .shadow(
-                elevation = if (darkGlassOverride || cineColors.isDark) 12.dp else 8.dp,
+                elevation = if (useDarkGlass) 10.dp else 5.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.28f),
-                spotColor = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.25f)
+                ambientColor = Color.Black.copy(alpha = if (useDarkGlass) 0.30f else 0.08f),
+                spotColor = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.28f) else Color.Black.copy(alpha = if (useDarkGlass) 0.26f else 0.10f)
             )
             .clip(shape)
             .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
@@ -189,19 +192,19 @@ fun LiquidGlassCapsule(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (darkGlassOverride || cineColors.isDark) 0.20f else 0.68f),
+                            Color.White.copy(alpha = if (useDarkGlass) 0.18f else 0.72f),
                             Color.Transparent
                         ),
                         startY = 0f,
-                        endY = size.height * 0.52f
+                        endY = size.height * 0.50f
                     ),
                     cornerRadius = CornerRadius(cornerRadiusDp.toPx(), cornerRadiusDp.toPx())
                 )
             }
             .border(
-                width = 1.dp,
+                width = if (useDarkGlass) 0.9.dp else 0.8.dp,
                 brush = Brush.linearGradient(
-                    colors = listOf(rimStart, Color.White.copy(alpha = 0.18f), rimEnd),
+                    colors = listOf(rimStart, Color.White.copy(alpha = if (useDarkGlass) 0.16f else 0.45f), rimEnd),
                     start = Offset(0f, 0f),
                     end = Offset(400f, 160f)
                 ),
@@ -452,46 +455,46 @@ fun ThemeAtmosphereCanvas(modifier: Modifier = Modifier) {
         )
 
         if (cineColors.isAnime) {
-            // Subtle diagonal anime speedlight beams across top sky
-            val beamColor = cineColors.accentSecondary.copy(alpha = 0.06f)
-            for (i in 0..5) {
-                val startX = size.width * (0.12f * i)
+            // Airy sunlit sky-cyan diagonal rays across top bright canvas
+            val beamColor = cineColors.accentSecondary.copy(alpha = 0.08f)
+            for (i in 0..4) {
+                val startX = size.width * (0.16f * i + 0.05f)
                 val path = Path().apply {
                     moveTo(startX, 0f)
-                    lineTo(startX + 44.dp.toPx(), 0f)
-                    lineTo(startX - 90.dp.toPx(), size.height * 0.34f)
-                    lineTo(startX - 134.dp.toPx(), size.height * 0.34f)
+                    lineTo(startX + 38.dp.toPx(), 0f)
+                    lineTo(startX - 78.dp.toPx(), size.height * 0.28f)
+                    lineTo(startX - 116.dp.toPx(), size.height * 0.28f)
                     close()
                 }
                 drawPath(path, color = beamColor)
             }
 
-            // Crisp Japanese manga halftone micro-dot pattern in upper right corner
-            val dotColor = cineColors.accentPrimary.copy(alpha = 0.11f)
+            // Delicate sakura-pink manga halftone micro-dot accent in top-right corner
+            val dotColor = cineColors.accentPrimary.copy(alpha = 0.12f)
             val step = 14.dp.toPx()
-            for (row in 0..8) {
-                for (col in 0..8) {
-                    val radius = (3.4f - (row + col) * 0.22f).coerceAtLeast(0.6f).dp.toPx() * 0.55f
-                    if (radius > 0.8f) {
+            for (row in 0..6) {
+                for (col in 0..6) {
+                    val radius = (3.0f - (row + col) * 0.24f).coerceAtLeast(0.5f).dp.toPx() * 0.55f
+                    if (radius > 0.7f) {
                         drawCircle(
                             color = dotColor,
                             radius = radius,
-                            center = Offset(size.width - col * step - 18.dp.toPx(), row * step + 34.dp.toPx())
+                            center = Offset(size.width - col * step - 16.dp.toPx(), row * step + 34.dp.toPx())
                         )
                     }
                 }
             }
 
-            // Stylized 4-point anime starlight sparkles
+            // Crisp 4-point starlight sparkles
             drawFourPointStar(
-                center = Offset(size.width * 0.86f, 92.dp.toPx()),
-                radius = 9.dp.toPx(),
-                color = cineColors.scoreAccent.copy(alpha = 0.55f)
+                center = Offset(size.width * 0.87f, 88.dp.toPx()),
+                radius = 8.dp.toPx(),
+                color = cineColors.scoreAccent.copy(alpha = 0.60f)
             )
             drawFourPointStar(
-                center = Offset(size.width * 0.14f, 128.dp.toPx()),
-                radius = 6.dp.toPx(),
-                color = cineColors.accentSecondary.copy(alpha = 0.45f)
+                center = Offset(size.width * 0.13f, 118.dp.toPx()),
+                radius = 5.5.dp.toPx(),
+                color = cineColors.accentSecondary.copy(alpha = 0.50f)
             )
         }
     }

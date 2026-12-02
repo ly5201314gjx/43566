@@ -125,24 +125,24 @@ fun ExploreScreen(
 
                     LiquidGlassOrb(
                         onClick = { onSearch(searchState.query) },
-                        size = 50.dp,
+                        size = 46.dp,
                         highlighted = true,
                         modifier = Modifier.testTag("aggregate_search_button")
                     ) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索", tint = Color.White, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Filled.Search, contentDescription = "搜索", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
 
                     LiquidGlassOrb(
                         onClick = { showDirectPlayCard = !showDirectPlayCard },
-                        size = 50.dp,
+                        size = 46.dp,
                         highlighted = showDirectPlayCard,
                         modifier = Modifier.testTag("toggle_direct_url_button")
                     ) {
                         Icon(
                             Icons.Filled.Link,
                             contentDescription = "直链播放",
-                            tint = if (showDirectPlayCard) Color.White else cineColors.accentSecondary,
-                            modifier = Modifier.size(21.dp)
+                            tint = if (showDirectPlayCard) Color.White else cineColors.accentPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -154,7 +154,8 @@ fun ExploreScreen(
                     Surface(
                         shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
-                        border = BorderStroke(1.2.dp, cineColors.accentSecondary.copy(alpha = 0.5f)),
+                        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
+                        border = BorderStroke(1.dp, cineColors.accentPrimary.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -189,11 +190,11 @@ fun ExploreScreen(
                                     highlighted = true,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(42.dp)
                                         .testTag("direct_url_play_button")
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("直链播放", fontWeight = FontWeight.Bold, color = Color.White)
                                     }
@@ -216,14 +217,15 @@ fun ExploreScreen(
                     listOf("科幻", "动漫", "钢铁之泪", "星海", "4K", "悬疑", "动作").forEach { kw ->
                         Surface(
                             onClick = { onSearch(kw) },
-                            shape = cineColors.tagShape(),
+                            shape = if (cineColors.isAnime) cineColors.tagShape() else CircleShape,
                             color = cineColors.cardSurface,
+                            shadowElevation = if (cineColors.isDark) 0.dp else 1.5.dp,
                             border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
-                            modifier = Modifier.jellyPressPhysics(1.04f, 0.94f)
+                            modifier = Modifier.jellyPressPhysics(1.03f, 0.95f)
                         ) {
                             Text(
                                 text = kw,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                 color = cineColors.textPrimary,
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                             )

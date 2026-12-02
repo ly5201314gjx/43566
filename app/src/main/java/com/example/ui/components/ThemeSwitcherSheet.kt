@@ -152,7 +152,7 @@ fun ThemePreviewOptionCard(
                     .padding(5.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    // Mini hero banner (cut-corner + hard shadow for Anime)
+                    // Mini hero banner (soft sky cel-shadow for bright Anime)
                     Box(modifier = Modifier.fillMaxWidth().height(30.dp)) {
                         if (isAnimeOption) {
                             Box(
@@ -160,7 +160,7 @@ fun ThemePreviewOptionCard(
                                     .matchParentSize()
                                     .offset(x = 2.dp, y = 2.dp)
                                     .clip(miniCardShape)
-                                    .background(Color(0xFF060814))
+                                    .background(Color(0xFFCBD8FF))
                             )
                         }
                         Box(
@@ -178,15 +178,15 @@ fun ThemePreviewOptionCard(
                                 .height(20.dp)
                                 .clip(miniCardShape)
                                 .background(card)
-                                .border(0.8.dp, accent2.copy(alpha = 0.7f), miniCardShape)
+                                .border(0.8.dp, accent2.copy(alpha = 0.65f), miniCardShape)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(20.dp)
                                 .clip(miniCardShape)
-                                .background(if (isAnimeOption) accent3 else card)
-                                .border(0.6.dp, accent1.copy(alpha = 0.4f), miniCardShape)
+                                .background(if (isAnimeOption) accent2.copy(alpha = 0.22f) else card)
+                                .border(0.6.dp, accent1.copy(alpha = 0.35f), miniCardShape)
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -196,8 +196,8 @@ fun ThemePreviewOptionCard(
                             .fillMaxWidth()
                             .height(10.dp)
                             .clip(CircleShape)
-                            .background(card.copy(alpha = 0.9f))
-                            .border(0.8.dp, accent1.copy(alpha = 0.7f), CircleShape)
+                            .background(card.copy(alpha = 0.92f))
+                            .border(0.8.dp, accent1.copy(alpha = 0.6f), CircleShape)
                     )
                 }
             }
@@ -208,13 +208,19 @@ fun ThemePreviewOptionCard(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = cineColors.textPrimary
                 )
-                Spacer(Modifier.height(6.dp))
-                // Pure color swatch dots instead of verbose text
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = style.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cineColors.textSecondary
+                )
+                Spacer(Modifier.height(7.dp))
+                // Pure color swatch dots
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf(bg, card, accent1, accent2, accent3).distinct().forEach { swatch ->
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(13.dp)
                                 .clip(CircleShape)
                                 .background(swatch)
                                 .border(0.8.dp, cineColors.hairlineBorder, CircleShape)

@@ -6,49 +6,49 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // =========================================================================
-// THEME 1: NETFLIX LUXURY CINEMA (Velvet OLED + Champagne Titanium + Deep Crimson)
+// THEME 1 (ONLY DARK THEME): NETFLIX LUXURY CINEMA
+// Velvet Obsidian + Sculpted Charcoal + Signature Crimson + Champagne Titanium
 // =========================================================================
-val NetflixCanvas = Color(0xFF070709)
-val NetflixCard = Color(0xFF121216)
-val NetflixCardElevated = Color(0xFF1B1B22)
-val NetflixDivider = Color(0xFF282832)
-val NetflixCrimson = Color(0xFFD81F26)
-val NetflixCrimsonGlow = Color(0xFFFF3B42)
-val NetflixChampagne = Color(0xFFE2D3B8) // Luxury champagne titanium, zero cheap yellow
-val NetflixInkPrimary = Color(0xFFF4F3F0)
-val NetflixInkSecondary = Color(0xFF90909C)
+val NetflixCanvas = Color(0xFF0A0A0D)
+val NetflixCard = Color(0xFF15151B)
+val NetflixCardElevated = Color(0xFF202029)
+val NetflixDivider = Color(0xFF2C2C38)
+val NetflixCrimson = Color(0xFFD91E26)
+val NetflixCrimsonGlow = Color(0xFFFF3B44)
+val NetflixChampagne = Color(0xFFE4D5B7)
+val NetflixInkPrimary = Color(0xFFF5F5F7)
+val NetflixInkSecondary = Color(0xFF9898A6)
 
 // =========================================================================
-// THEME 2: ANIME CEL-SHADED STUDIO (True Japanese Anime Aesthetic!)
-// Deep Shinkai Midnight Sky + Cel-Shaded Crisp White/Coral/Cyan + Hard Ink Shadows
-// Distinct cut-corner geometry, halftone/speedline atmosphere, vibrant dual-tone energy
+// THEME 2 (BRIGHT LIGHT THEME): ANIME DAYLIGHT SKY (二次元晴空物语)
+// Sunlit Shinkai Cloud-Pearl Canvas + Crisp Snow-White Cel Cards + Sakura & Sky Azure
 // =========================================================================
-val AnimeCanvas = Color(0xFF10152B) // Makoto Shinkai twilight indigo sky
-val AnimeCanvasAccent = Color(0xFF192247) // Upper sky atmospheric blend
-val AnimeCard = Color(0xFF18203D) // Cel-shaded deep slate card
-val AnimeCardElevated = Color(0xFF222C52)
-val AnimeInkShadow = Color(0xFF070A17) // Hard cel-shaded offset shadow ink
-val AnimeBorder = Color(0xFF3E4E88)
-val AnimeSakura = Color(0xFFFF4D7D) // Vivid Anime Coral-Sakura
-val AnimeSkyCyan = Color(0xFF00C2FF) // Electric Shinkai Sky Cyan
-val AnimeStarGold = Color(0xFFFFCA3A) // Starlight Gold
-val AnimeMint = Color(0xFF2EE6A6)
-val AnimeInkPrimary = Color(0xFFF9FBFF)
-val AnimeInkSecondary = Color(0xFFA7B5DD)
+val AnimeCanvas = Color(0xFFF3F6FF)
+val AnimeCanvasAccent = Color(0xFFE4EEFF)
+val AnimeCard = Color(0xFFFFFFFF)
+val AnimeCardElevated = Color(0xFFEEF3FF)
+val AnimeInkShadow = Color(0xFFCBD8FF) // Soft airy cel-shaded sky shadow (never harsh black!)
+val AnimeBorder = Color(0xFFD5E1FF)
+val AnimeSakura = Color(0xFFFF3D77)
+val AnimeSkyCyan = Color(0xFF0094FF)
+val AnimeStarGold = Color(0xFFF59E0B)
+val AnimeMint = Color(0xFF05B384)
+val AnimeInkPrimary = Color(0xFF17203B)
+val AnimeInkSecondary = Color(0xFF5F6E94)
 
 // =========================================================================
-// THEME 3: NORDIC GALLERY MINIMAL (NOT plain black & white!)
-// Warm Porcelain-Linen + Cashmere Ivory + Nordic Slate-Teal + Muted Bronze-Terracotta
+// THEME 3 (BRIGHT LIGHT THEME): iOS MINIMAL GALLERY (iOS 极简画廊)
+// Authentic Apple Pearl-Mist #F5F5F7 + Pure White Cards + Architectural Slate-Sapphire
 // =========================================================================
-val MinimalCanvas = Color(0xFFF2EFEA) // Warm gallery porcelain linen
-val MinimalCard = Color(0xFFFAF8F5) // Soft cashmere ivory
-val MinimalCardElevated = Color(0xFFE7E2DA) // Warm travertine stone
-val MinimalDivider = Color(0xFFDCD6CC)
-val MinimalSlateTeal = Color(0xFF265463) // Refined Nordic slate-teal primary
-val MinimalBronze = Color(0xFFB5724E) // Warm muted terracotta-bronze accent
-val MinimalSage = Color(0xFF3E7B67)
-val MinimalInkPrimary = Color(0xFF1D1B18) // Warm espresso charcoal (never harsh pure black)
-val MinimalInkSecondary = Color(0xFF726D65)
+val MinimalCanvas = Color(0xFFF5F5F7)
+val MinimalCard = Color(0xFFFFFFFF)
+val MinimalCardElevated = Color(0xFFEFEFF4)
+val MinimalDivider = Color(0xFFE2E2E8)
+val MinimalSlateTeal = Color(0xFF1D4E68)
+val MinimalBronze = Color(0xFFB86E3C)
+val MinimalSage = Color(0xFF2B8A5B)
+val MinimalInkPrimary = Color(0xFF1C1C1E)
+val MinimalInkSecondary = Color(0xFF6E6E73)
 
 @Immutable
 data class CineExtendedColors(
@@ -92,7 +92,7 @@ val NetflixExtendedColors = CineExtendedColors(
     isAnime = false,
     isMinimal = false,
     canvas = NetflixCanvas,
-    canvasAmbientTop = Color(0xFF1A090C),
+    canvasAmbientTop = Color(0xFF1B0C10),
     cardSurface = NetflixCard,
     cardElevated = NetflixCardElevated,
     hairlineBorder = NetflixDivider,
@@ -103,29 +103,29 @@ val NetflixExtendedColors = CineExtendedColors(
     textPrimary = NetflixInkPrimary,
     textSecondary = NetflixInkSecondary,
     celShadowColor = Color.Transparent,
-    cardCornerRadius = 16.dp,
-    posterCornerRadius = 11.dp,
+    cardCornerRadius = 18.dp,
+    posterCornerRadius = 12.dp,
     chipCornerRadius = 10.dp,
     borderWidth = 0.75.dp,
-    badgePalette = listOf(NetflixCrimson, Color(0xFF2B2B34), NetflixChampagne),
-    glassFillTop = Color(0xCC1E1E26),
-    glassFillBottom = Color(0xB30F0F14),
+    badgePalette = listOf(NetflixCrimson, Color(0xFF2B2B36), NetflixChampagne),
+    glassFillTop = Color(0xD41F1F28),
+    glassFillBottom = Color(0xBD121218),
     glassSpecularRimStart = Color(0x66FFFFFF),
-    glassSpecularRimEnd = Color(0x44D81F26),
-    glassLensTop = Color(0x52D81F26),
-    glassLensBottom = Color(0x2E8F1218),
+    glassSpecularRimEnd = Color(0x45D91E26),
+    glassLensTop = Color(0x5CE50914),
+    glassLensBottom = Color(0x33991018),
     glassLensRim = Color(0x99FF5B61),
     glassActiveTint = Color.White,
-    glassInactiveTint = Color(0xFFA6A6B4)
+    glassInactiveTint = Color(0xFFA0A0AE)
 )
 
 val AnimeExtendedColors = CineExtendedColors(
-    isDark = true,
+    isDark = false,
     isNetflix = false,
     isAnime = true,
     isMinimal = false,
     canvas = AnimeCanvas,
-    canvasAmbientTop = Color(0xFF231D4E),
+    canvasAmbientTop = AnimeCanvasAccent,
     cardSurface = AnimeCard,
     cardElevated = AnimeCardElevated,
     hairlineBorder = AnimeBorder,
@@ -136,20 +136,20 @@ val AnimeExtendedColors = CineExtendedColors(
     textPrimary = AnimeInkPrimary,
     textSecondary = AnimeInkSecondary,
     celShadowColor = AnimeInkShadow,
-    cardCornerRadius = 14.dp,
-    posterCornerRadius = 12.dp,
-    chipCornerRadius = 8.dp,
-    borderWidth = 1.6.dp,
+    cardCornerRadius = 18.dp,
+    posterCornerRadius = 13.dp,
+    chipCornerRadius = 10.dp,
+    borderWidth = 1.2.dp,
     badgePalette = listOf(AnimeSakura, AnimeSkyCyan, AnimeStarGold, AnimeMint),
-    glassFillTop = Color(0xD4232E5B),
-    glassFillBottom = Color(0xBD141A36),
-    glassSpecularRimStart = Color(0x9900C2FF),
-    glassSpecularRimEnd = Color(0x88FF4D7D),
-    glassLensTop = Color(0x66FF4D7D),
-    glassLensBottom = Color(0x4500C2FF),
-    glassLensRim = Color(0xCC7CE6FF),
-    glassActiveTint = Color.White,
-    glassInactiveTint = Color(0xFFB5C4EB)
+    glassFillTop = Color(0xF0FFFFFF),
+    glassFillBottom = Color(0xDCEAF2FF),
+    glassSpecularRimStart = Color(0xFFFFFFFF),
+    glassSpecularRimEnd = Color(0x70FF3D77),
+    glassLensTop = Color(0x38FF3D77),
+    glassLensBottom = Color(0x280094FF),
+    glassLensRim = Color(0x88FF5C8D),
+    glassActiveTint = AnimeSakura,
+    glassInactiveTint = AnimeInkSecondary
 )
 
 val MinimalExtendedColors = CineExtendedColors(
@@ -158,7 +158,7 @@ val MinimalExtendedColors = CineExtendedColors(
     isAnime = false,
     isMinimal = true,
     canvas = MinimalCanvas,
-    canvasAmbientTop = Color(0xFFE8E2D8),
+    canvasAmbientTop = Color(0xFFFFFFFF),
     cardSurface = MinimalCard,
     cardElevated = MinimalCardElevated,
     hairlineBorder = MinimalDivider,
@@ -171,16 +171,16 @@ val MinimalExtendedColors = CineExtendedColors(
     celShadowColor = Color.Transparent,
     cardCornerRadius = 20.dp,
     posterCornerRadius = 14.dp,
-    chipCornerRadius = 14.dp,
+    chipCornerRadius = 12.dp,
     borderWidth = 0.6.dp,
     badgePalette = listOf(MinimalSlateTeal, MinimalBronze, MinimalSage),
-    glassFillTop = Color(0xE0FCFBF8),
-    glassFillBottom = Color(0xC7EDE8DF),
+    glassFillTop = Color(0xEEFFFFFF),
+    glassFillBottom = Color(0xDAF4F4F7),
     glassSpecularRimStart = Color(0xFFFFFFFF),
-    glassSpecularRimEnd = Color(0x4D265463),
-    glassLensTop = Color(0x28265463),
-    glassLensBottom = Color(0x16B5724E),
-    glassLensRim = Color(0x66265463),
+    glassSpecularRimEnd = Color(0x451D4E68),
+    glassLensTop = Color(0x241D4E68),
+    glassLensBottom = Color(0x14B86E3C),
+    glassLensRim = Color(0x551D4E68),
     glassActiveTint = MinimalSlateTeal,
     glassInactiveTint = MinimalInkSecondary
 )

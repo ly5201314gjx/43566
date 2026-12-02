@@ -558,6 +558,7 @@ private fun DownloadTaskCard(
     Surface(
         shape = cineColors.cardShape(),
         color = cineColors.cardSurface,
+        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -623,6 +624,7 @@ private fun SectionCard(
     Surface(
         shape = cineColors.cardShape(),
         color = cineColors.cardSurface,
+        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -653,6 +655,7 @@ private fun EmptyHubCard(
     Surface(
         shape = cineColors.cardShape(),
         color = cineColors.cardSurface,
+        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
         modifier = Modifier.fillMaxWidth()
     ) {

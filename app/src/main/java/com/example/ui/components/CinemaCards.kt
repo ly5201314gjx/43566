@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -114,7 +115,8 @@ fun CinemaPosterArtwork(
 }
 
 /**
- * 120Hz 3D Depth Overlap Hero Carousel with interactive 3D Card Flip & Elastic Liquid Glass CTAs.
+ * Refined iOS-proportioned 120Hz Editorial Hero Carousel (308.dp balanced height,
+ * crash-safe bounds checks, smooth depth perspective & interactive 3D card flip).
  */
 @Composable
 fun HeroCoverflowCarousel(
@@ -129,7 +131,7 @@ fun HeroCoverflowCarousel(
     if (featured.isEmpty()) return
 
     val cineColors = LocalCineColors.current
-    val pagerState = rememberPagerState(pageCount = { featured.size })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { featured.size })
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -137,18 +139,19 @@ fun HeroCoverflowCarousel(
     ) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            pageSpacing = (-14).dp,
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            pageSpacing = 12.dp,
+            key = { page -> featured.getOrNull(page)?.vodKey ?: "hero_$page" },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(420.dp)
+                .height(308.dp)
         ) { page ->
-            val item = featured[page]
+            val item = featured.getOrNull(page) ?: return@HorizontalPager
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
             val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1f)
-            val scale = lerp(1f, 0.88f, absOffset)
-            val alpha = lerp(1f, 0.68f, absOffset)
-            val rotY = pageOffset.coerceIn(-1f, 1f) * -15f
+            val scale = lerp(1f, 0.94f, absOffset)
+            val alpha = lerp(1f, 0.80f, absOffset)
+            val rotY = pageOffset.coerceIn(-1f, 1f) * -8f
             val isFav = favorites.any { it.vodKey == item.vodKey }
 
             Box(
@@ -174,27 +177,27 @@ fun HeroCoverflowCarousel(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(featured.size) { idx ->
                 val active = pagerState.currentPage == idx
                 val dotWidth by animateDpAsState(
-                    targetValue = if (active) 26.dp else 6.dp,
-                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                    targetValue = if (active) 22.dp else 5.dp,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                     label = "hero_indicator_width"
                 )
                 Box(
                     modifier = Modifier
-                        .height(5.5.dp)
-                        .width(dotWidth)
+                        .height(5.dp)
+                        .width(dotWidth.coerceAtLeast(5.dp))
                         .clip(CircleShape)
                         .background(
                             if (active) cineColors.accentPrimary
-                            else cineColors.textSecondary.copy(alpha = 0.28f)
+                            else cineColors.textSecondary.copy(alpha = 0.26f)
                         )
                 )
             }
@@ -213,20 +216,19 @@ private fun FlippableHeroCard(
 ) {
     val cineColors = LocalCineColors.current
     var isFlipped by remember(item.vodKey) { mutableStateOf(false) }
-    val shape = cineColors.cardShape(cineColors.cardCornerRadius + 6.dp)
-    val tagShape = cineColors.tagShape()
+    val shape = cineColors.cardShape(22.dp)
+    val tagShape = cineColors.tagShape(8.dp)
     val badgeColor = cineColors.badgePalette[(rankIndex - 1) % cineColors.badgePalette.size]
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Cel-shaded offset ink shadow exclusively for Anime theme
+        // Soft sky cel-shadow exclusively for bright Anime theme
         if (cineColors.isAnime) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset(x = 5.dp, y = 5.dp)
+                    .offset(x = 3.5.dp, y = 3.5.dp)
                     .clip(shape)
                     .background(cineColors.celShadowColor)
-                    .border(1.5.dp, badgeColor.copy(alpha = 0.72f), shape)
             )
         }
 
@@ -237,10 +239,10 @@ private fun FlippableHeroCard(
                 .then(
                     if (!cineColors.isAnime) {
                         Modifier.shadow(
-                            elevation = if (cineColors.isDark) 22.dp else 14.dp,
+                            elevation = if (cineColors.isDark) 16.dp else 10.dp,
                             shape = shape,
-                            ambientColor = Color.Black.copy(alpha = 0.34f),
-                            spotColor = Color.Black.copy(alpha = 0.42f)
+                            ambientColor = Color.Black.copy(alpha = if (cineColors.isDark) 0.40f else 0.10f),
+                            spotColor = Color.Black.copy(alpha = if (cineColors.isDark) 0.45f else 0.14f)
                         )
                     } else Modifier
                 ),
@@ -251,8 +253,8 @@ private fun FlippableHeroCard(
                         .clip(shape)
                         .background(cineColors.cardSurface)
                         .border(
-                            width = if (cineColors.isAnime) 2.dp else cineColors.borderWidth,
-                            color = if (cineColors.isAnime) badgeColor else cineColors.hairlineBorder,
+                            width = if (cineColors.isAnime) 1.5.dp else cineColors.borderWidth,
+                            color = if (cineColors.isAnime) badgeColor.copy(alpha = 0.55f) else cineColors.hairlineBorder,
                             shape = shape
                         )
                         .clickable(onClick = onDetailClick)
@@ -266,55 +268,54 @@ private fun FlippableHeroCard(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Deep editorial cinematic scrim
+                    // Refined bottom-only editorial legibility scrim (keeps upper poster airy & vivid!)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to Color.Black.copy(alpha = 0.10f),
-                                    0.46f to Color.Black.copy(alpha = 0.14f),
-                                    0.74f to Color.Black.copy(alpha = 0.76f),
-                                    1.0f to Color.Black.copy(alpha = 0.94f)
+                                    0.0f to Color.Black.copy(alpha = 0.06f),
+                                    0.48f to Color.Transparent,
+                                    0.76f to Color.Black.copy(alpha = 0.64f),
+                                    1.0f to Color.Black.copy(alpha = 0.88f)
                                 )
                             )
                     )
 
-                    // Top bar: minimal rank badge + remarks + 3D flip glass orb
+                    // Top floating badges + 3D flip button
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.TopCenter)
-                            .padding(14.dp),
+                            .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                color = if (cineColors.isMinimal) Color(0xF2FAF8F5) else badgeColor,
+                                color = if (cineColors.isMinimal) Color(0xF2FFFFFF) else badgeColor,
                                 shape = tagShape
                             ) {
                                 Text(
                                     text = "0$rankIndex",
                                     fontFamily = DisplayFontFamily,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                    color = if (cineColors.isMinimal) Color(0xFF1D1B18) else Color.White,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    color = if (cineColors.isMinimal) Color(0xFF1C1C1E) else Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                             if (item.remarks.isNotBlank()) {
-                                LiquidGlassCapsule(
-                                    shape = tagShape,
-                                    cornerRadiusDp = 8.dp,
-                                    darkGlassOverride = true
+                                Surface(
+                                    color = if (cineColors.isDark) Color(0x99121218) else Color(0xEBFFFFFF),
+                                    shape = tagShape
                                 ) {
                                     Text(
                                         text = item.remarks,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (cineColors.isDark) Color.White else cineColors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
@@ -322,25 +323,25 @@ private fun FlippableHeroCard(
 
                         LiquidGlassOrb(
                             onClick = { isFlipped = true },
-                            size = 38.dp,
-                            darkGlassOverride = true,
+                            size = 34.dp,
+                            darkGlassOverride = cineColors.isDark,
                             modifier = Modifier.testTag("hero_flip_button_$rankIndex")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Flip,
                                 contentDescription = "翻转卡片",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                tint = if (cineColors.isDark) Color.White else cineColors.textPrimary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    // Bottom info + Elastic Liquid Glass CTAs
+                    // Bottom title + sleek iOS action row
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -351,46 +352,46 @@ private fun FlippableHeroCard(
                                     Icon(
                                         imageVector = Icons.Filled.Star,
                                         contentDescription = "评分",
-                                        tint = cineColors.scoreAccent,
-                                        modifier = Modifier.size(14.dp)
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
                                         text = item.score,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = cineColors.scoreAccent
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFFFBBF24)
                                     )
                                 }
                             }
                             if (item.year.isNotBlank()) {
                                 Text(
                                     text = item.year,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.86f)
                                 )
                             }
                             if (item.typeName.isNotBlank()) {
                                 Text(
                                     text = item.typeName,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = Color.White.copy(alpha = 0.78f)
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LiquidGlassCapsule(
@@ -399,7 +400,7 @@ private fun FlippableHeroCard(
                                 highlighted = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .height(40.dp)
                                     .testTag("hero_play_button")
                             ) {
                                 Row(
@@ -410,12 +411,12 @@ private fun FlippableHeroCard(
                                         imageVector = Icons.Filled.PlayArrow,
                                         contentDescription = "播放",
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "播放",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        text = "立即播放",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White
                                     )
                                 }
@@ -423,21 +424,21 @@ private fun FlippableHeroCard(
 
                             LiquidGlassOrb(
                                 onClick = onToggleFavorite,
-                                size = 46.dp,
+                                size = 40.dp,
                                 darkGlassOverride = true,
                                 modifier = Modifier.testTag("hero_favorite_button")
                             ) {
                                 Icon(
                                     imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                     contentDescription = "收藏",
-                                    tint = if (isFavorite) cineColors.scoreAccent else Color.White,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = if (isFavorite) Color(0xFFFBBF24) else Color.White,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
 
                             LiquidGlassOrb(
                                 onClick = onDetailClick,
-                                size = 46.dp,
+                                size = 40.dp,
                                 darkGlassOverride = true,
                                 modifier = Modifier.testTag("hero_info_button")
                             ) {
@@ -445,7 +446,7 @@ private fun FlippableHeroCard(
                                     imageVector = Icons.Filled.Info,
                                     contentDescription = "详情",
                                     tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -457,8 +458,8 @@ private fun FlippableHeroCard(
                     shape = shape,
                     color = cineColors.cardSurface,
                     border = BorderStroke(
-                        width = if (cineColors.isAnime) 2.dp else 1.2.dp,
-                        color = if (cineColors.isAnime) badgeColor else cineColors.accentPrimary.copy(alpha = 0.55f)
+                        width = if (cineColors.isAnime) 1.5.dp else cineColors.borderWidth,
+                        color = if (cineColors.isAnime) badgeColor.copy(alpha = 0.55f) else cineColors.hairlineBorder
                     ),
                     modifier = Modifier
                         .fillMaxSize()
@@ -467,10 +468,10 @@ private fun FlippableHeroCard(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(20.dp),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -482,53 +483,55 @@ private fun FlippableHeroCard(
                                 ) {
                                     if (item.score.isNotBlank()) {
                                         Surface(
-                                            color = cineColors.scoreAccent.copy(alpha = 0.16f),
+                                            color = cineColors.scoreAccent.copy(alpha = 0.14f),
                                             shape = tagShape
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Filled.Star,
                                                     contentDescription = null,
                                                     tint = cineColors.scoreAccent,
-                                                    modifier = Modifier.size(13.dp)
+                                                    modifier = Modifier.size(12.dp)
                                                 )
                                                 Spacer(Modifier.width(3.dp))
                                                 Text(
                                                     text = item.score,
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = cineColors.scoreAccent
                                                 )
                                             }
                                         }
                                     }
                                     if (item.year.isNotBlank()) {
-                                        Text(item.year, style = MaterialTheme.typography.labelLarge, color = cineColors.textSecondary)
+                                        Text(item.year, style = MaterialTheme.typography.labelMedium, color = cineColors.textSecondary)
                                     }
                                     if (item.area.isNotBlank()) {
-                                        Text(item.area, style = MaterialTheme.typography.labelLarge, color = cineColors.textSecondary)
+                                        Text(item.area, style = MaterialTheme.typography.labelMedium, color = cineColors.textSecondary)
                                     }
                                 }
 
                                 LiquidGlassOrb(
                                     onClick = { isFlipped = false },
-                                    size = 36.dp
+                                    size = 34.dp
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Flip,
                                         contentDescription = "翻转回海报",
                                         tint = cineColors.textPrimary,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
 
                             Text(
                                 text = item.title,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = cineColors.textPrimary
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = cineColors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
 
                             Text(
@@ -537,16 +540,16 @@ private fun FlippableHeroCard(
                                         .filter { it.isNotBlank() }
                                         .joinToString(" · ")
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = cineColors.textSecondary,
-                                maxLines = 8,
+                                maxLines = 6,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             LiquidGlassCapsule(
                                 onClick = onPlayClick,
@@ -554,26 +557,24 @@ private fun FlippableHeroCard(
                                 highlighted = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .height(40.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("播放", fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text("立即播放", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
                                 }
                             }
                             LiquidGlassCapsule(
                                 onClick = onDetailClick,
                                 shape = if (cineColors.isAnime) tagShape else CircleShape,
-                                modifier = Modifier
-                                    .height(46.dp)
-                                    .padding(horizontal = 2.dp)
+                                modifier = Modifier.height(40.dp)
                             ) {
                                 Text(
-                                    text = "选集",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    text = "选集详情",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = cineColors.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 18.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         }
@@ -585,7 +586,7 @@ private fun FlippableHeroCard(
 }
 
 /**
- * Editorial TOP Rank Overlapping Poster Card.
+ * Balanced Editorial TOP Rank Card (132.dp total width, crisp alignment, zero title collision).
  */
 @Composable
 fun RankedPosterVodCard(
@@ -599,27 +600,27 @@ fun RankedPosterVodCard(
     val tagShape = cineColors.tagShape(6.dp)
     val rankColor = when {
         cineColors.isAnime -> cineColors.badgePalette[(rank - 1) % cineColors.badgePalette.size]
-        cineColors.isMinimal -> cineColors.accentSecondary
+        cineColors.isMinimal -> cineColors.accentPrimary
         else -> cineColors.accentPrimary
     }
 
-    Box(
+    Column(
         modifier = modifier
-            .width(146.dp)
-            .tactilePressScale(0.95f)
+            .width(128.dp)
+            .tactilePressScale(0.96f)
             .clickable(onClick = onClick)
     ) {
-        Column(
-            modifier = Modifier
-                .padding(start = 18.dp)
-                .fillMaxWidth()
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 14.dp)
+                    .fillMaxWidth()
+            ) {
                 if (cineColors.isAnime) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .offset(x = 3.5.dp, y = 3.5.dp)
+                            .offset(x = 2.5.dp, y = 2.5.dp)
                             .clip(shape)
                             .background(cineColors.celShadowColor)
                     )
@@ -627,12 +628,22 @@ fun RankedPosterVodCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(0.70f)
+                        .aspectRatio(0.71f)
+                        .then(
+                            if (!cineColors.isDark && !cineColors.isAnime) {
+                                Modifier.shadow(
+                                    elevation = 5.dp,
+                                    shape = shape,
+                                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                                    spotColor = Color.Black.copy(alpha = 0.12f)
+                                )
+                            } else Modifier
+                        )
                         .clip(shape)
                         .background(cineColors.cardSurface)
                         .border(
-                            width = if (cineColors.isAnime) 1.6.dp else cineColors.borderWidth,
-                            color = if (cineColors.isAnime) rankColor.copy(alpha = 0.85f) else cineColors.hairlineBorder,
+                            width = if (cineColors.isAnime) 1.2.dp else cineColors.borderWidth,
+                            color = if (cineColors.isAnime) rankColor.copy(alpha = 0.50f) else cineColors.hairlineBorder,
                             shape = shape
                         )
                 ) {
@@ -646,13 +657,13 @@ fun RankedPosterVodCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(42.dp)
                             .align(Alignment.BottomCenter)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
                     )
                     if (item.score.isNotBlank()) {
                         Surface(
-                            color = if (cineColors.isAnime) rankColor else Color.Black.copy(alpha = 0.72f),
+                            color = if (cineColors.isAnime) rankColor else Color(0xBF14141A),
                             shape = tagShape,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -660,44 +671,59 @@ fun RankedPosterVodCard(
                         ) {
                             Text(
                                 text = item.score,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (cineColors.isAnime) Color.White else cineColors.scoreAccent,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                color = if (cineColors.isAnime) Color.White else Color(0xFFFBBF24),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(7.dp))
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = cineColors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.typeName.ifBlank { item.remarks },
-                style = MaterialTheme.typography.labelSmall,
-                color = cineColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            // Crisp editorial rank pill anchored cleanly at bottom-left of poster (zero title overlap!)
+            Surface(
+                color = rankColor,
+                shape = RoundedCornerShape(10.dp),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = 0.dp, y = (-6).dp)
+            ) {
+                Text(
+                    text = "$rank",
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
         }
 
+        Spacer(Modifier.height(7.dp))
         Text(
-            text = "$rank",
-            fontFamily = DisplayFontFamily,
-            fontWeight = FontWeight.Black,
-            fontSize = 54.sp,
-            color = rankColor,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = 0.dp, y = (-34).dp)
+            text = item.title,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = cineColors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 14.dp)
+        )
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = item.typeName.ifBlank { item.remarks },
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = cineColors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 14.dp)
         )
     }
 }
 
+/**
+ * Proportional 3-Column Cinema Poster Card (adapts cleanly to Modifier.weight(1f) without hardcoded width!).
+ */
 @Composable
 fun PosterVodCard(
     item: VodItem,
@@ -712,8 +738,7 @@ fun PosterVodCard(
 
     Column(
         modifier = modifier
-            .width(124.dp)
-            .tactilePressScale(0.95f)
+            .tactilePressScale(0.96f)
             .clickable(onClick = onClick)
             .testTag("vod_card_${item.vodId}")
     ) {
@@ -722,7 +747,7 @@ fun PosterVodCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .offset(x = 3.dp, y = 3.dp)
+                        .offset(x = 2.5.dp, y = 2.5.dp)
                         .clip(shape)
                         .background(cineColors.celShadowColor)
                 )
@@ -730,12 +755,22 @@ fun PosterVodCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.70f)
+                    .aspectRatio(0.71f)
+                    .then(
+                        if (!cineColors.isDark && !cineColors.isAnime) {
+                            Modifier.shadow(
+                                elevation = 4.dp,
+                                shape = shape,
+                                ambientColor = Color.Black.copy(alpha = 0.07f),
+                                spotColor = Color.Black.copy(alpha = 0.11f)
+                            )
+                        } else Modifier
+                    )
                     .clip(shape)
                     .background(cineColors.cardSurface)
                     .border(
-                        width = if (cineColors.isAnime) 1.5.dp else cineColors.borderWidth,
-                        color = if (cineColors.isAnime) accentBadge.copy(alpha = 0.72f) else cineColors.hairlineBorder,
+                        width = if (cineColors.isAnime) 1.2.dp else cineColors.borderWidth,
+                        color = if (cineColors.isAnime) accentBadge.copy(alpha = 0.45f) else cineColors.hairlineBorder,
                         shape = shape
                     )
             ) {
@@ -750,24 +785,24 @@ fun PosterVodCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(42.dp)
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
                 )
 
                 if (item.score.isNotBlank()) {
                     Surface(
-                        color = if (cineColors.isAnime) accentBadge else Color.Black.copy(alpha = 0.72f),
+                        color = if (cineColors.isAnime) accentBadge else Color(0xBF14141A),
                         shape = tagShape,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
+                            .padding(5.dp)
                     ) {
                         Text(
                             text = item.score,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (cineColors.isAnime) Color.White else cineColors.scoreAccent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            color = if (cineColors.isAnime) Color.White else Color(0xFFFBBF24),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -778,11 +813,11 @@ fun PosterVodCard(
                         shape = tagShape,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(6.dp)
+                            .padding(5.dp)
                     ) {
                         Text(
-                            text = item.sourceName.take(6),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            text = item.sourceName.take(5),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
                             color = Color.White,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -793,30 +828,31 @@ fun PosterVodCard(
                 if (item.remarks.isNotBlank()) {
                     Text(
                         text = item.remarks,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = Color.White.copy(alpha = 0.94f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = item.title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = cineColors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.height(1.dp))
         Text(
             text = listOf(item.year, item.typeName).filter { it.isNotBlank() }.joinToString(" · ")
                 .ifBlank { item.sourceName },
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = cineColors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -824,6 +860,9 @@ fun PosterVodCard(
     }
 }
 
+/**
+ * Sleek iOS-Proportioned Continue Watching Landscape Card (208.dp x 114.dp media stage).
+ */
 @Composable
 fun ContinueWatchingCard(
     history: WatchHistoryEntity,
@@ -834,14 +873,14 @@ fun ContinueWatchingCard(
     val progress = if (history.durationMs > 0L) {
         (history.positionMs.toFloat() / history.durationMs.toFloat()).coerceIn(0.03f, 1f)
     } else 0.15f
-    val shape = cineColors.cardShape(cineColors.cardCornerRadius)
+    val shape = cineColors.cardShape(16.dp)
 
-    Box(modifier = modifier.width(232.dp)) {
+    Box(modifier = modifier.width(208.dp)) {
         if (cineColors.isAnime) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .offset(x = 3.5.dp, y = 3.5.dp)
+                    .offset(x = 2.5.dp, y = 2.5.dp)
                     .clip(shape)
                     .background(cineColors.celShadowColor)
             )
@@ -850,9 +889,10 @@ fun ContinueWatchingCard(
             onClick = onClick,
             shape = shape,
             color = cineColors.cardSurface,
+            shadowElevation = if (!cineColors.isDark && !cineColors.isAnime) 4.dp else 0.dp,
             border = BorderStroke(
-                width = if (cineColors.isAnime) 1.6.dp else cineColors.borderWidth,
-                color = if (cineColors.isAnime) cineColors.accentSecondary.copy(alpha = 0.72f) else cineColors.hairlineBorder
+                width = if (cineColors.isAnime) 1.2.dp else cineColors.borderWidth,
+                color = if (cineColors.isAnime) cineColors.accentSecondary.copy(alpha = 0.50f) else cineColors.hairlineBorder
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -863,7 +903,7 @@ fun ContinueWatchingCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(124.dp)
+                        .height(114.dp)
                 ) {
                     CinemaPosterArtwork(
                         posterUrl = history.posterUrl,
@@ -877,13 +917,13 @@ fun ContinueWatchingCard(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.52f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.44f))
                                 )
                             )
                     )
                     LiquidGlassOrb(
                         onClick = onClick,
-                        size = 44.dp,
+                        size = 38.dp,
                         darkGlassOverride = true,
                         modifier = Modifier.align(Alignment.Center)
                     ) {
@@ -891,20 +931,20 @@ fun ContinueWatchingCard(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = "继续播放",
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.5.dp)
+                            .height(3.dp)
                             .align(Alignment.BottomCenter)
-                            .background(Color.White.copy(alpha = 0.25f))
+                            .background(Color.White.copy(alpha = 0.28f))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progress)
-                                .height(3.5.dp)
+                                .height(3.dp)
                                 .background(cineColors.accentPrimary)
                         )
                     }
@@ -912,31 +952,31 @@ fun ContinueWatchingCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = history.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                             color = cineColors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = history.episodeName.ifBlank { "正片" },
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = cineColors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "${(progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
                         color = cineColors.accentPrimary
                     )
                 }

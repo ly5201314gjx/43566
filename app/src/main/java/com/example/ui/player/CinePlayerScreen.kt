@@ -1818,7 +1818,7 @@ private fun PortraitCinemaDeck(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(cineColors.canvas),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -1904,6 +1904,7 @@ private fun PortraitCinemaDeck(
                     Surface(
                         shape = RoundedCornerShape(cineColors.cardCornerRadius),
                         color = cineColors.cardSurface,
+                        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1975,8 +1976,7 @@ private fun PortraitCinemaDeck(
                                         border = BorderStroke(
                                             cineColors.borderWidth,
                                             if (selected) cineColors.accentPrimary else cineColors.hairlineBorder
-                                        ),
-                                        modifier = Modifier.tactilePressScale(0.94f)
+                                        )
                                     ) {
                                         Text(
                                             text = ep.name,
@@ -2001,6 +2001,7 @@ private fun PortraitCinemaDeck(
                     Surface(
                         shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
+                        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2042,6 +2043,7 @@ private fun PortraitCinemaDeck(
                     Surface(
                         shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
+                        shadowElevation = if (cineColors.isDark) 0.dp else 3.dp,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2130,15 +2132,16 @@ private fun PortraitProToolButton(
     Surface(
         onClick = onClick,
         shape = cineColors.tagShape(cineColors.chipCornerRadius + 2.dp),
-        color = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.16f) else cineColors.cardSurface,
+        color = if (highlighted) cineColors.accentPrimary.copy(alpha = 0.14f) else cineColors.cardSurface,
+        shadowElevation = if (cineColors.isDark || highlighted) 0.dp else 2.dp,
         border = BorderStroke(
             cineColors.borderWidth,
-            if (highlighted) cineColors.accentPrimary.copy(alpha = 0.6f) else cineColors.hairlineBorder
+            if (highlighted) cineColors.accentPrimary.copy(alpha = 0.55f) else cineColors.hairlineBorder
         ),
         modifier = Modifier
             .width(82.dp)
             .height(58.dp)
-            .jellyPressPhysics(1.04f, 0.94f)
+            .jellyPressPhysics(1.03f, 0.95f)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

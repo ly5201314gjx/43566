@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +40,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.AppThemeStyle
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.VideoSourceEntity
@@ -106,14 +112,14 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(bottom = 114.dp)
+            contentPadding = PaddingValues(bottom = 112.dp)
         ) {
-            // Pure Iconic Liquid Glass Top Bar
+            // Refined Minimalist iOS Top Bar (16.dp unified horizontal rhythm)
             item(key = "header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -122,33 +128,36 @@ fun HomeScreen(
                             onClick = { sourceDropdownExpanded = true },
                             shape = CircleShape,
                             modifier = Modifier
-                                .height(42.dp)
+                                .height(40.dp)
                                 .testTag("home_source_switcher")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp)
+                                modifier = Modifier.padding(horizontal = 13.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.CloudQueue,
                                     contentDescription = null,
-                                    tint = cineColors.accentSecondary,
+                                    tint = cineColors.accentPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(7.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = homeState.activeSource?.name ?: "片源",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    ),
                                     color = cineColors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(3.dp))
+                                Spacer(Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Filled.KeyboardArrowDown,
                                     contentDescription = "选择片源",
                                     tint = cineColors.textSecondary,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -201,42 +210,42 @@ fun HomeScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LiquidGlassOrb(
                             onClick = onOpenThemeSwitcher,
-                            size = 42.dp,
+                            size = 40.dp,
                             modifier = Modifier.testTag("home_theme_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Palette,
                                 contentDescription = "主题 (${currentTheme.displayName})",
                                 tint = cineColors.accentPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         LiquidGlassOrb(
                             onClick = onOpenSearch,
-                            size = 42.dp,
+                            size = 40.dp,
                             modifier = Modifier.testTag("home_search_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = "搜索",
                                 tint = cineColors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Category Pills (index-safe keys prevent duplicate type_id crashes)
+            // Sleek Compact iOS Category Pills (34.dp crisp height, zero chunky M3 chip padding)
             if (homeState.categories.isNotEmpty()) {
                 item(key = "categories") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        modifier = Modifier.padding(top = 2.dp, bottom = 14.dp)
                     ) {
                         itemsIndexed(homeState.categories, key = { idx, it -> "cat_${idx}_${it.id}" }) { idx, cat ->
                             val selected = cat.id == homeState.selectedCategoryId
@@ -245,26 +254,11 @@ fun HomeScreen(
                             } else {
                                 cineColors.accentPrimary
                             }
-                            FilterChip(
+                            IosSelectablePill(
+                                label = cat.name,
                                 selected = selected,
-                                onClick = { onSelectCategory(cat.id) },
-                                label = {
-                                    Text(
-                                        text = cat.name,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                shape = cineColors.tagShape(cineColors.chipCornerRadius + 2.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = cineColors.cardSurface,
-                                    labelColor = cineColors.textSecondary,
-                                    selectedContainerColor = selectedBg,
-                                    selectedLabelColor = Color.White
-                                ),
-                                border = BorderStroke(
-                                    cineColors.borderWidth,
-                                    if (selected) selectedBg else cineColors.hairlineBorder
-                                )
+                                activeColor = selectedBg,
+                                onClick = { onSelectCategory(cat.id) }
                             )
                         }
                     }
@@ -277,10 +271,10 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp),
+                            .height(300.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = cineColors.accentPrimary, strokeWidth = 3.dp)
+                        CircularProgressIndicator(color = cineColors.accentPrimary, strokeWidth = 2.8.dp)
                     }
                 }
             } else if (homeState.errorMessage != null && homeState.items.isEmpty()) {
@@ -288,10 +282,11 @@ fun HomeScreen(
                     Surface(
                         shape = cineColors.cardShape(),
                         color = cineColors.cardSurface,
+                        shadowElevation = if (cineColors.isDark) 0.dp else 4.dp,
                         border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(20.dp),
@@ -303,16 +298,16 @@ fun HomeScreen(
                                 Button(
                                     onClick = onAutoFastestSource,
                                     colors = ButtonDefaults.buttonColors(containerColor = cineColors.accentPrimary),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = CircleShape
                                 ) {
                                     Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("优选最快源")
                                 }
-                                OutlinedButton(onClick = onSwitchToOpenBuiltIn, shape = RoundedCornerShape(12.dp)) {
+                                OutlinedButton(onClick = onSwitchToOpenBuiltIn, shape = CircleShape) {
                                     Text("开放4K")
                                 }
-                                OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
+                                OutlinedButton(onClick = onRefresh, shape = CircleShape) {
                                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             }
@@ -321,7 +316,7 @@ fun HomeScreen(
                 }
             }
 
-            // 3D Overlap Perspective Hero Carousel + 3D Flip
+            // Balanced 308.dp Editorial Hero Carousel + 3D Flip
             if (homeState.items.isNotEmpty()) {
                 item(key = "hero_coverflow") {
                     HeroCoverflowCarousel(
@@ -337,11 +332,11 @@ fun HomeScreen(
             // Continue Watching Rail
             if (watchHistory.isNotEmpty()) {
                 item(key = "continue_watching_section") {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(22.dp))
                     SectionHeading(title = "继续观看")
                     Spacer(Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(watchHistory.take(10), key = { idx, it -> "hist_${idx}_${it.vodKey}" }) { _, hist ->
@@ -351,10 +346,10 @@ fun HomeScreen(
                 }
             }
 
-            // TOP Rank Overlapping Rail
+            // TOP Rank Editorial Rail
             if (homeState.items.isNotEmpty()) {
                 item(key = "top_ranked_rail") {
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(22.dp))
                     SectionHeading(
                         title = when {
                             cineColors.isAnime -> "人气番剧榜"
@@ -362,9 +357,9 @@ fun HomeScreen(
                             else -> "影院热播榜"
                         }
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         itemsIndexed(homeState.items.take(10), key = { idx, it -> "rank_${idx}_${it.vodKey}" }) { idx, vod ->
@@ -377,29 +372,37 @@ fun HomeScreen(
                     }
                 }
 
-                // 3-Column Cinema Grid with Multi-Dimensional Filter & Sort Bar
+                // 3-Column Cinema Grid with Smooth Animated Filter Drawer
                 item(key = "catalog_header") {
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(22.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             if (!cineColors.isMinimal) {
                                 Box(
                                     modifier = Modifier
-                                        .width(4.dp)
-                                        .height(17.dp)
+                                        .width(3.5.dp)
+                                        .height(16.dp)
                                         .background(cineColors.accentPrimary, RoundedCornerShape(2.dp))
                                 )
                             }
                             Text(
-                                text = "全部片库 (${displayItems.size})",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                text = "全部片库",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                ),
                                 color = cineColors.textPrimary
+                            )
+                            Text(
+                                text = "${displayItems.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cineColors.textSecondary
                             )
                         }
 
@@ -418,7 +421,7 @@ fun HomeScreen(
                                     Icons.Filled.FilterList,
                                     contentDescription = "筛选排序",
                                     tint = if (homeState.filterState.isFiltered || showFilterPanel) Color.White else cineColors.textPrimary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = if (homeState.filterState.isFiltered) "已筛选" else "筛选",
@@ -429,7 +432,11 @@ fun HomeScreen(
                         }
                     }
 
-                    if (showFilterPanel) {
+                    AnimatedVisibility(
+                        visible = showFilterPanel,
+                        enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                    ) {
                         CatalogFilterBar(
                             filter = homeState.filterState,
                             years = homeState.availableYears,
@@ -448,7 +455,7 @@ fun HomeScreen(
                             border = BorderStroke(cineColors.borderWidth, cineColors.hairlineBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(16.dp),
@@ -469,8 +476,8 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowItems.forEach { vod ->
                                 PosterVodCard(
@@ -514,6 +521,54 @@ fun HomeScreen(
 }
 
 @Composable
+private fun IosSelectablePill(
+    label: String,
+    selected: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    val cineColors = LocalCineColors.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) activeColor else cineColors.cardSurface,
+        animationSpec = tween(180),
+        label = "pill_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) Color.White else cineColors.textSecondary,
+        animationSpec = tween(180),
+        label = "pill_fg"
+    )
+    val pillShape = if (cineColors.isAnime) cineColors.tagShape(10.dp) else CircleShape
+
+    Surface(
+        onClick = onClick,
+        shape = pillShape,
+        color = bgColor,
+        shadowElevation = if (!cineColors.isDark && !selected) 1.5.dp else 0.dp,
+        border = BorderStroke(
+            width = if (selected) 0.dp else cineColors.borderWidth,
+            color = if (selected) Color.Transparent else cineColors.hairlineBorder
+        ),
+        modifier = Modifier.height(34.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 13.sp
+                ),
+                color = contentColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun CatalogFilterBar(
     filter: CatalogFilterState,
     years: List<String>,
@@ -525,59 +580,47 @@ private fun CatalogFilterBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             itemsIndexed(CatalogSortOrder.entries, key = { idx, s -> "sort_${idx}_${s.name}" }) { _, order ->
-                FilterChip(
+                IosSelectablePill(
+                    label = order.label,
                     selected = filter.sortBy == order,
-                    onClick = { onUpdate(filter.copy(sortBy = order)) },
-                    label = { Text(order.label, style = MaterialTheme.typography.labelSmall) },
-                    shape = cineColors.tagShape(),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = cineColors.accentPrimary,
-                        selectedLabelColor = Color.White
-                    )
+                    activeColor = cineColors.accentPrimary,
+                    onClick = { onUpdate(filter.copy(sortBy = order)) }
                 )
             }
         }
         if (years.size > 1) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 itemsIndexed(years, key = { idx, y -> "yr_${idx}_$y" }) { _, yr ->
-                    FilterChip(
+                    IosSelectablePill(
+                        label = if (yr == "全部") "全部年份" else yr,
                         selected = filter.year == yr,
-                        onClick = { onUpdate(filter.copy(year = yr)) },
-                        label = { Text(if (yr == "全部") "全部年份" else yr, style = MaterialTheme.typography.labelSmall) },
-                        shape = cineColors.tagShape(),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = cineColors.accentSecondary,
-                            selectedLabelColor = Color.White
-                        )
+                        activeColor = cineColors.accentSecondary,
+                        onClick = { onUpdate(filter.copy(year = yr)) }
                     )
                 }
             }
         }
         if (areas.size > 1) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 itemsIndexed(areas, key = { idx, a -> "ar_${idx}_$a" }) { _, area ->
-                    FilterChip(
+                    IosSelectablePill(
+                        label = if (area == "全部") "全部地区" else area,
                         selected = filter.area == area,
-                        onClick = { onUpdate(filter.copy(area = area)) },
-                        label = { Text(if (area == "全部") "全部地区" else area, style = MaterialTheme.typography.labelSmall) },
-                        shape = cineColors.tagShape(),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = cineColors.accentSecondary,
-                            selectedLabelColor = Color.White
-                        )
+                        activeColor = cineColors.accentSecondary,
+                        onClick = { onUpdate(filter.copy(area = area)) }
                     )
                 }
             }
@@ -591,21 +634,24 @@ private fun SectionHeading(title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         if (!cineColors.isMinimal) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(17.dp)
+                    .width(3.5.dp)
+                    .height(16.dp)
                     .background(cineColors.accentPrimary, RoundedCornerShape(2.dp))
             )
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            ),
             color = cineColors.textPrimary
         )
     }

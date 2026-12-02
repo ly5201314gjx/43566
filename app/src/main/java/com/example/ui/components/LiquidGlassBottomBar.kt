@@ -139,29 +139,29 @@ fun LiquidGlassBottomBar(
         label = "liquid_lens_scale_y"
     )
 
-    val capsuleShape = RoundedCornerShape(34.dp)
-    val dropletShape = RoundedCornerShape(28.dp)
+    val capsuleShape = RoundedCornerShape(32.dp)
+    val dropletShape = RoundedCornerShape(26.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(62.dp)
                 .graphicsLayer {
                     scaleX = barScale
                     scaleY = barScale
                 }
                 .shadow(
-                    elevation = if (cineColors.isDark) 28.dp else 18.dp,
+                    elevation = if (cineColors.isDark) 24.dp else 12.dp,
                     shape = capsuleShape,
-                    ambientColor = Color.Black.copy(alpha = if (cineColors.isDark) 0.72f else 0.18f),
-                    spotColor = cineColors.accentPrimary.copy(alpha = if (cineColors.isAnime) 0.36f else 0.20f)
+                    ambientColor = Color.Black.copy(alpha = if (cineColors.isDark) 0.62f else 0.10f),
+                    spotColor = if (cineColors.isDark) cineColors.accentPrimary.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.12f)
                 )
                 .clip(capsuleShape)
                 .background(
